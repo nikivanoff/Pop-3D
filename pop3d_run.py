@@ -6,10 +6,11 @@ exact length of the video. Leaving audio out here also stops ffmpeg's -shortest 
 frame off a section when the audio comes out a hair shorter than the picture, which would let
 the sound drift when sections are joined.
 
-  python pop3d_run.py SCRIPTS_DIR [--colors red-cyan|green-magenta] <convert3d.py arguments...>
+  python pop3d_run.py SCRIPTS_DIR [--colors red-cyan|green-magenta | --matrix-file PROFILE.json] <convert3d.py arguments...>
 
 --colors green-magenta swaps in Eric Dubois's least-squares matrices for green/magenta
 (TrioScopics / TriOviz-style) glasses, green lens on the left eye.
+--matrix-file uses the matrices of a glasses profile made by Pop 3D's calibration page (see pop3d_glasses.py).
 """
 import subprocess as _sp
 import sys
@@ -70,5 +71,15 @@ if "--colors" in args:
         c3.DUBOIS_L, c3.DUBOIS_R = GREEN_MAGENTA_L, GREEN_MAGENTA_R
     elif colors != "red-cyan":
         sys.exit(f"unknown --colors {colors}")
+if "--matrix-file" in args:
+    i = args.index("--matrix-file")
+    if i + 1 >= len(args):
+        sys.exit("--matrix-file needs a file")
+    import pop3d_glasses  # next to this file; standard library only
+    try:
+        c3.DUBOIS_L, c3.DUBOIS_R = pop3d_glasses.load_matrix_file(args[i + 1])
+    except (OSError, ValueError) as e:
+        sys.exit(f"couldn't read the glasses profile {args[i + 1]}: {e}")
+    del args[i:i + 2]
 sys.argv = ["convert3d.py"] + args
 c3.main()

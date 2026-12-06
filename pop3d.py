@@ -20,6 +20,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
+import pop3d_glasses as glasses
+
 RELEASE = "1.0.0"  # the version people see (installer, page footer)
 VERSION = "10"  # bump when the page or API changes, so a stale running copy gets replaced
 REPO_COMMIT = "7dccb3a2ee97d7baf5315ead4e16da04306d0736"  # make-it-3d v0.3.0
@@ -35,6 +37,8 @@ HOME = Path(os.environ.get("POP3D_HOME") or os.environ.get("MAKE3D_DROP_HOME") o
 UPLOADS = HOME / "uploads"
 APP = {}  # set by pop3d_app.py when the page lives in its own window: {"pick": fn, "focus": fn, "shortcut": fn}
 TUNING = HOME / "tuning.json"  # saved tuner settings, one entry per video (see file_key)
+PROFILES = glasses.Store(HOME / "profiles.json")  # glasses profiles saved by the calibration page
+CALIBRATE = Path(__file__).with_name("calibrate.html")  # the calibration page, served at /calibrate
 
 
 def default_out_dir():
@@ -144,9 +148,9 @@ class State:
 
     def snapshot(self):
         with self.lock:
-            jobs = [{k: v for k, v in j.items() if k not in ("proc", "args", "path", "steps", "remux")} for j in self.jobs]
+            jobs = [{k: v for k, v in j.items() if k not in ("proc", "args", "path", "steps", "remux", "glasses")} for j in self.jobs]
             return {"files": list(self.files.values()), "jobs": jobs, "setup": dict(self.setup),
-                    "out_dir": str(self.out_dir), "app": bool(APP), "can_shortcut": "shortcut" in APP, "release": RELEASE}
+                    "out_dir": str(self.out_dir), "profiles": PROFILES.list(), "app": bool(APP), "can_shortcut": "shortcut" in APP, "release": RELEASE}
 
 
 def file_key(path, name, owned):
@@ -189,8 +193,9 @@ def saved_tuning(key):
 
 
 def clean_tuning(body):
-    """Validate what the page sends: {preset, swap, base: {strength, pop, edge} | null,
-    scenes: {ms: {strength, pop, edge, start, end, time}}}."""
+    """Validate what the page sends: {preset, profile, swap, base: {strength, pop, edge} | null,
+    scenes: {ms: {strength, pop, edge, start, end, time}}}. profile is the id of a saved glasses profile
+    (only with the "glasses" preset); entries saved before profiles existed have none."""
     if not isinstance(body, dict):
         raise ValueError("Bad tuning.")
     preset = body.get("preset") or "glasses"
@@ -211,7 +216,11 @@ def clean_tuning(body):
         if None in cfg.values() or not (math.isfinite(a) and math.isfinite(b) and math.isfinite(t) and b > a >= 0):
             raise ValueError("Bad scene.")
         scenes[str(int(ms))] = dict(cfg, start=a, end=b, time=t)
-    return {"preset": preset, "swap": bool(body.get("swap")), "base": base, "scenes": scenes}
+    out = {"preset": preset, "swap": bool(body.get("swap")), "base": base, "scenes": scenes}
+    profile = body.get("profile")
+    if preset == "glasses" and isinstance(profile, str) and profile and profile not in glasses.BUILTIN:
+        out["profile"] = profile[:80]
+    return out
 
 
 def save_tuning(key, name, data):
@@ -313,6 +322,16 @@ def build_job(st, body):
     preset = body.get("preset", "glasses")
     if preset not in PRESETS:
         raise ValueError("Unknown preset.")
+    # glasses: the two built-in pairs are presets of their own; any other profile rides on "glasses"
+    profile, pid = None, str(body.get("profile") or "")
+    if pid and preset in ("glasses", "glasses_gm"):
+        if pid in glasses.BUILTIN:
+            preset = "glasses_gm" if pid == "green-magenta" else "glasses"
+        else:
+            profile = PROFILES.get(pid)
+            if not profile:
+                raise ValueError("Those glasses are no longer saved. Pick another pair.")
+            preset = "glasses"
     model = body.get("model", "vda")
     if model not in MODELS:
         raise ValueError("Unknown model.")
@@ -342,7 +361,7 @@ def build_job(st, body):
         ext = ".mkv"  # DTS, TrueHD, PCM, FLAC... can't go in an MP4 without re-encoding
     st.out_dir.mkdir(parents=True, exist_ok=True)
     stem = safe_stem(f["name"]) + ("_preview" if preview else "")
-    suffix = NAME_SUFFIX[preset]  # names Kodi / Skybox / DeoVR recognise
+    suffix = NAME_SUFFIX[preset] + (f"_{pid}" if profile else "")  # names Kodi / Skybox / DeoVR recognise
     out = st.out_dir / f"{stem}{suffix}{ext}"
     n = 2
     while out.exists() or any(j.get("path") == str(out) for j in st.jobs):
@@ -352,7 +371,8 @@ def build_job(st, body):
     multi = len(sections) > 1
     finish = True  # the converter writes picture only; audio is always added at the end, cut to the video
     video_out = out.with_name("." + out.stem + ".video.mp4") if finish else out
-    common = (["--colors", COLORS[preset]] if preset in COLORS else []) + \
+    mfile = out.with_name("." + out.stem + ".glasses.json") if profile else None  # written when the job starts
+    common = (["--matrix-file", str(mfile)] if profile else ["--colors", COLORS[preset]] if preset in COLORS else []) + \
              ["--preset", "glasses" if preset in COLORS else preset, "--model", model] + \
              (["--swap-eyes"] if body.get("swap") else [])
     steps = []
@@ -363,6 +383,8 @@ def build_job(st, body):
         steps.append({"args": [f["path"], "-o", str(part)] + common + rng + setting_args(cfg),
                       "dur": max(b - a, 0.001), "out": str(part), "range": [round(a, 3), round(b, 3)], "cfg": cfg})
     return {"id": uuid.uuid4().hex[:10], "file": f["id"], "name": f["name"], "preset": preset,
+            "profile": pid if profile else "", "profile_name": profile["name"] if profile else "",
+            "glasses": {"path": str(mfile), "profile": profile} if profile else None,
             "preview": preview, "model": model, "status": "queued", "progress": None, "eta": "",
             "log": [], "created": time.time(), "started": None, "ended": None, "kind": "render",
             "audio": audio, "audio_codecs": codecs, "sections": len(sections),
@@ -664,6 +686,8 @@ def worker(st):
                 ok = run_step(st, job, [st.py, "-u", str(Path(__file__).with_name("pop3d_sample.py")),
                                         str(st.scripts)] + job["args"], 0, 1)
             else:
+                if job.get("glasses"):  # the matrices for these glasses, for pop3d_run.py --matrix-file
+                    Path(job["glasses"]["path"]).write_text(json.dumps(job["glasses"]["profile"]), encoding="utf-8")
                 total = sum(s["dur"] for s in job["steps"])
                 done = 0.0
                 for k, step in enumerate(job["steps"]):
@@ -690,6 +714,8 @@ def worker(st):
             ok = False
             with st.lock:
                 job["log"].append(f"Error: {e}")
+        if job.get("glasses"):
+            Path(job["glasses"]["path"]).unlink(missing_ok=True)
         with st.lock:
             job["ended"] = time.time()
             job["stage"] = ""
@@ -753,6 +779,10 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         if u.path == "/":
             return self.send(200, PAGE.encode(), "text/html; charset=utf-8")
+        if u.path == "/calibrate":
+            return self.send(200, CALIBRATE.read_bytes(), "text/html; charset=utf-8")
+        if u.path == "/api/profiles":
+            return self.send(200, {"profiles": PROFILES.list()})
         if u.path == "/api/version":
             return self.send(200, {"version": VERSION})
         if u.path == "/api/state":
@@ -882,6 +912,13 @@ class Handler(BaseHTTPRequestHandler):
                 if f and f["owned"]:
                     Path(f["path"]).unlink(missing_ok=True)
                 return self.send(200, {"ok": True})
+            if u.path == "/api/profiles":  # a profile from the calibration page, or {"code": a share code}
+                b = self.body()
+                return self.send(200, {"profile": PROFILES.add(glasses.decode(b["code"]) if "code" in b else b)})
+            m = re.fullmatch(r"/api/profiles/([^/]+)/delete", unquote(u.path))
+            if m:
+                PROFILES.delete(m.group(1))
+                return self.send(200, {"ok": True})
             if u.path == "/api/shutdown":
                 with st.lock:
                     busy = any(j["kind"] == "render" and j["status"] in ("starting", "running") for j in st.jobs)
@@ -989,6 +1026,8 @@ section{margin-top:26px}h2{font-size:13px;text-transform:uppercase;letter-spacin
 .pills label{border:1px solid var(--line);border-radius:20px;padding:6px 13px;cursor:pointer;background:var(--panel2);font-size:14px;font-weight:600;color:#cfc5b2}
 .pills label:hover{border-color:#5a5245}
 .pills input{position:absolute;opacity:0;pointer-events:none}.pills label:has(input:checked){border-color:var(--gold);background:var(--gold);color:#16130f}
+.pills a.cal{border:1px dashed #5a5245;border-radius:20px;padding:6px 13px;font-size:14px;font-weight:600;color:var(--muted);text-decoration:none}
+.pills a.cal:hover{border-color:var(--gold);color:var(--ink)}
 .actions{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}
 @media(max-width:560px){.actions{grid-template-columns:1fr}}
 .act{display:flex;flex-direction:column;gap:5px}.act button{width:100%;display:flex;align-items:center;justify-content:center;gap:8px}
@@ -1036,6 +1075,7 @@ body.boot main{visibility:hidden}#setup.error .bar{display:none}
 #strip .th span{display:block;font-size:12px;padding:3px 6px;color:#a99f8c}
 #strip .th.wait{display:flex;align-items:center;justify-content:center;height:100px;color:#6d655a;font-size:12px}
 .hint{font-size:12px;color:#8f8676;margin-top:8px;line-height:1.45}
+#tuner select{width:100%;margin:8px 0;padding:8px 9px;border-radius:9px;border:1px solid #3a352e;background:#1f1c18;color:#eee6d4;font:inherit}
 #tuner input[type=text]{width:100%;padding:7px 9px;border-radius:8px;border:1px solid #3a352e;background:#0f0e0c;color:#eee6d4;font:inherit}
 </style></head><body class="boot">
 <div class="bar-top"><span class="brand">POP 3D</span><span class="tag-line grow">Turn any video into 3D, on this computer</span>
@@ -1077,7 +1117,8 @@ body.boot main{visibility:hidden}#setup.error .bar{display:none}
     </div>
     <div class="panel">
       <h3>Glasses</h3>
-      <div class="seg" id="gsel"><button data-p="glasses">Red-cyan</button><button data-p="glasses_gm">Green-magenta</button></div>
+      <select id="gsel" aria-label="Glasses"></select>
+      <button id="tcal" style="width:100%;margin-bottom:8px">Calibrate new glasses</button>
       <div class="seg" id="mode"><button data-m="ana" class="on">3D glasses</button><button data-m="depth">Depth</button><button data-m="orig">Original</button></div>
       <h3 style="margin-top:16px">These settings apply to</h3>
       <div class="seg" id="scope"><button data-s="all" class="on">Whole video</button><button data-s="scene">This scene only</button></div>
@@ -1102,6 +1143,15 @@ const $=s=>document.querySelector(s), esc=s=>String(s??"").replace(/[&<>"]/g,c=>
 const PRESETS=[["glasses","Red-cyan glasses","Red lens on the left eye"],["glasses_gm","Green-magenta glasses","Truer colour · green lens on the left eye"],["projector","3D projector","Half SBS 1080p, gentler"],["tv","3D TV","Half SBS 1080p"],["vr","VR headset","Full side-by-side"]];
 const PRESET_VALS={glasses:{strength:2,pop:.3},glasses_gm:{strength:2,pop:.3},vr:{strength:2,pop:.3},tv:{strength:2,pop:.3},projector:{strength:1.5,pop:.2}};
 const MP4_AUDIO=["aac","ac3","eac3","mp3","alac"];
+/* Glasses profiles come from the server (state.profiles, built-ins first). On the page a glasses choice is one
+   string: "glasses" and "glasses_gm" for the two built-in pairs, "glasses:<id>" for a saved profile. */
+const GL=()=>state.profiles||[];
+const glassVal=p=>p.id=="red-cyan"?"glasses":p.id=="green-magenta"?"glasses_gm":"glasses:"+p.id;
+const glassOf=v=>GL().find(p=>glassVal(p)==v);
+const psplit=v=>{v=v||"glasses";return v.startsWith("glasses:")?{preset:"glasses",profile:v.slice(8)}:{preset:v}};
+const pvals=v=>PRESET_VALS[v]||PRESET_VALS.glasses;
+const watchWith=()=>[...GL().map(p=>[glassVal(p),p.name,p.builtin?(PRESETS.find(x=>x[0]==glassVal(p))||[])[2]:`${p.lens.L} lens on the left eye, ${p.lens.R} on the right`+(p.screen?" · "+p.screen:"")]),...PRESETS.slice(2)];
+const radio=(fid,v)=>[...document.querySelectorAll(`#f-${fid} input[name="p-${fid}"]`)].find(r=>r.value==v);
 let state={files:[],jobs:[]}, forms={};
 const mb=n=>n>1e9?(n/1e9).toFixed(2)+" GB":(n/1e6).toFixed(1)+" MB";
 const hms=t=>{t=Math.round(t);const h=Math.floor(t/3600),m=Math.floor(t%3600/60),s=t%60;return (h?h+":"+String(m).padStart(2,"0"):m)+":"+String(s).padStart(2,"0")};
@@ -1136,7 +1186,7 @@ $("#shortcut").onclick=async()=>{const r=await fetch("/api/shortcut",{method:"PO
 function readForm(id){const c=document.getElementById("f-"+id);if(!c)return null;const g=n=>c.querySelector(`[name="${n}"]`);
   return{preset:(c.querySelector('input[name="p-'+id+'"]:checked')||{}).value,start:g("start").value,duration:g("duration").value,strength:g("strength").value,pop:g("pop").value,edge:g("edge").value,model:g("model").value,audio:g("audio").value,swap:g("swap").checked,open:c.querySelector("details.opt").open}}
 async function go(id,preview){
-  const f=readForm(id);const r=await fetch("/api/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({file:id,...f,preview,scenes:scenesFor(id)})});
+  const f=readForm(id);const r=await fetch("/api/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({file:id,...f,...psplit(f.preset),preview,scenes:scenesFor(id)})});
   const j=await r.json();const c=document.getElementById("f-"+id);c.querySelector(".err").textContent=r.ok?"":j.error;await refresh();
   if(r.ok)$("#jobsec").scrollIntoView({behavior:"smooth",block:"nearest"});
 }
@@ -1156,12 +1206,13 @@ function chips(f){const i=f.info||{},v=i.video,a=i.audio||[],out=[];
   return h}
 function renderFiles(){
   document.querySelectorAll("#files .card").forEach(c=>forms[c.id.slice(2)]=readForm(c.id.slice(2)));
-  const el=$("#files");
+  const el=$("#files"),opts=watchWith(),ng=GL().length;
   el.innerHTML=state.files.map(f=>{const v=forms[f.id]||{preset:"glasses",start:"",duration:"20",strength:"",pop:"",edge:"",model:"vda",audio:"original",swap:false,open:false};
+  if(!opts.some(o=>o[0]==v.preset))v.preset="glasses";  // glasses that have since been deleted
   return `<div class="card file" id="f-${f.id}"><div class="thumb"><span class="ph">3D</span><img alt=""></div><div>
   <div class="row" style="align-items:flex-start"><div class="grow"><div class="name">${esc(f.name)}</div><div class="chips">${chips(f)}</div></div><button class="x" title="Remove from this list" aria-label="Remove ${esc(f.name)}" onclick="post('/api/files/${f.id}/remove')">✕</button></div>
   <div class="lbl">Watch it with</div>
-  <div class="pills">${PRESETS.map(([k,t,s])=>`<label title="${esc(s)}"><input type="radio" name="p-${f.id}" value="${k}" ${v.preset==k?"checked":""}>${t}</label>`).join("")}</div>
+  <div class="pills">${opts.map(([k,t,s],i)=>`<label title="${esc(s)}"><input type="radio" name="p-${f.id}" value="${esc(k)}" ${v.preset==k?"checked":""}>${esc(t)}</label>`+(i==ng-1?`<a class="cal" href="/calibrate?file=${f.id}" title="Tune Pop 3D to your own glasses and screen" onclick="try{sessionStorage.removeItem('pop3d.calib')}catch(e){}">+ Calibrate new glasses</a>`:"")).join("")}</div>
   <div class="actions"><div class="act"><button class="go" onclick="openTuner('${f.id}')"><i class="num">1</i>Tune the 3D</button><small id="fs-${f.id}">${sampleStatus(f.id)}</small></div>
   <div class="act"><button onclick="go('${f.id}',true)"><i class="num">2</i>Preview a clip</button><small>optional, a short clip with sound</small></div>
   <div class="act"><button class="dark" onclick="go('${f.id}',false)"><i class="num">3</i>Convert whole video</button><small id="ft-${f.id}">${tunedLine(v,f.id)}</small></div></div>
@@ -1198,7 +1249,7 @@ function renderJobs(){
   const pct=j.status=="running"&&j.progress!=null?" "+Math.round(j.progress*100)+"%":"";
   const bar=live?`<div class="bar ${j.progress==null&&j.status!="queued"?"ind":""}"><i style="width:${(j.progress||0)*100}%"></i></div>`:"";
   return `<div class="card"><div class="row"><div class="grow"><div class="name">${esc(j.output)}</div>
-  <div class="sub">${esc(j.name)} · ${esc((PRESETS.find(x=>x[0]==j.preset)||[0,j.preset])[1])}${j.preview?" · preview":""}${j.model=="fast"?" · fast":""} · ${j.audio=="aac"?"AAC audio":"original audio"}${j.sections>1?" · "+j.sections+" sections ("+j.tuned_scenes+" tuned)":""}${t?" · "+t:""}${live?etaLine(j,now):""}</div></div>
+  <div class="sub">${esc(j.name)} · ${esc(j.profile_name||(PRESETS.find(x=>x[0]==j.preset)||[0,j.preset])[1])}${j.preview?" · preview":""}${j.model=="fast"?" · fast":""} · ${j.audio=="aac"?"AAC audio":"original audio"}${j.sections>1?" · "+j.sections+" sections ("+j.tuned_scenes+" tuned)":""}${t?" · "+t:""}${live?etaLine(j,now):""}</div></div>
   <span class="pill ${j.status}">${STATUS[j.status]||j.status}${pct}</span>
   ${live?`<button class="link" onclick="post('/api/jobs/${j.id}/cancel')">Cancel</button>`:""}
   ${j.status=="done"?`<button class="go" onclick="post('/api/jobs/${j.id}/play')">Play</button><button onclick="post('/api/jobs/${j.id}/reveal')">Show in folder</button>`:""}</div>${bar}
@@ -1219,7 +1270,9 @@ async function refresh(){
   $("#open").title=state.out_dir;$("#outdir").textContent="Finished videos are saved to "+state.out_dir;
   $("#shortcut").hidden=!state.can_shortcut;if(state.release)$("#rel").textContent="Pop 3D "+state.release;
   restoreTuning();
-  const ids=state.files.map(f=>f.id).join();if(ids!==renderFiles.last){renderFiles.last=ids;renderFiles()}
+  if(location.hash.startsWith("#profile=")){location.replace("/calibrate"+location.hash);return}  // a shared glasses link
+  const ids=state.files.map(f=>f.id).join()+"|"+GL().map(p=>p.id).join();if(ids!==renderFiles.last){renderFiles.last=ids;renderFiles();if($("#tuner").classList.contains("on"))showGlasses()}
+  pickFromHash();
   document.body.classList.toggle("nofiles",!state.files.length&&!$("#uploads").children.length);
   renderJobs();
   for(const f of state.files){const e=document.getElementById("fs-"+f.id);if(e)e.textContent=sampleStatus(f.id);const t=document.getElementById("ft-"+f.id);if(t)t.textContent=tunedLine(readForm(f.id),f.id);
@@ -1267,8 +1320,7 @@ function eyeView(S,disp,bg,sign,out){ // out: Float32Array 3*W*H (planar)
     }
   }
 }
-function renderStereo(S,p,img){
-  const [DL,DR]=COLOR_MATS[p.colors||"red-cyan"];
+function stereoViews(S,p){ // the left-eye and right-eye pictures, each a Float32Array 3*W*H (planar)
   const {W,H}=S, N=W*H;
   const edge=Math.round(p.edge*W/S.srcW);
   const d=maxFilter(S.depth,W,H,edge);
@@ -1279,6 +1331,11 @@ function renderStereo(S,p,img){
   let L=new Float32Array(3*N), R=new Float32Array(3*N);
   eyeView(S,disp,bg,+1,L); eyeView(S,disp,bg,-1,R);
   if(p.swap)[L,R]=[R,L];
+  return [L,R];
+}
+function renderStereo(S,p,img){ // p.mats = [ML,MR] of a glasses profile, or p.colors = a built-in pair
+  const [DL,DR]=p.mats||COLOR_MATS[p.colors||"red-cyan"];
+  const N=S.W*S.H, [L,R]=stereoViews(S,p);
   const o=img.data;
   for(let i=0;i<N;i++){
     const l0=lin(L[i]),l1=lin(L[N+i]),l2=lin(L[2*N+i]),r0=lin(R[i]),r1=lin(R[N+i]),r2=lin(R[2*N+i]);
@@ -1290,21 +1347,22 @@ function renderStereo(S,p,img){
 }
 
 /* ---------- tuner ---------- */
-function tunerColors(){return ((readForm(T.file)||{}).preset=="glasses_gm")?"green-magenta":"red-cyan"}
-function showGlasses(){const pr=(readForm(T.file)||{}).preset||"glasses";
-  document.querySelectorAll("#gsel button").forEach(b=>b.classList.toggle("on",b.dataset.p==pr));
-  $("#thint").textContent=(pr=="glasses_gm"?"Put the green-magenta glasses on (green on the left eye).":pr=="glasses"?"Put the red-cyan glasses on (red on the left eye).":"Shown as red-cyan here so you can judge the depth; the file will be "+pr+" format.")+
+function tunerMats(){const g=glassOf((readForm(T.file)||{}).preset||"glasses");return g?[g.ML,g.MR]:COLOR_MATS["red-cyan"]}
+function showGlasses(){const pr=(readForm(T.file)||{}).preset||"glasses",g=glassOf(pr);
+  $("#gsel").innerHTML=GL().map(p=>`<option value="${esc(glassVal(p))}">${esc(p.name)}</option>`).join("")+(g?"":`<option value="" disabled>${esc((PRESETS.find(x=>x[0]==pr)||[0,pr])[1])} (not glasses)</option>`);
+  $("#gsel").value=g?pr:"";
+  $("#thint").textContent=(pr=="glasses_gm"?"Put the green-magenta glasses on (green on the left eye).":pr=="glasses"?"Put the red-cyan glasses on (red on the left eye).":g?`Put your "${g.name}" glasses on (${g.lens.L} on the left eye).`:"Shown as red-cyan here so you can judge the depth; the file will be "+pr+" format.")+
     " Changes show instantly. ← → steps through frames. If depth looks inside-out, tick Swap eyes."}
 const MAXW=1280;
 const TUNE={};   // fid -> {base:{strength,pop,edge}, swap, scenes:{ms:{strength,pop,edge,start,end,time}}}
 /* Tuning is saved on the server per video (f.tuning in /api/state) so it survives a reload or restart. */
 const SEEN={}, SAVE={};
 function restoreTuning(){for(const f of state.files){if(SEEN[f.id])continue;SEEN[f.id]=1;const t=f.tuning;if(!t)continue;const b=t.base;
-  forms[f.id]={preset:t.preset||"glasses",start:"",duration:"20",strength:b?String(b.strength):"",pop:b?String(b.pop):"",edge:b?String(b.edge):"",model:"vda",audio:"original",swap:!!t.swap,open:false};
+  forms[f.id]={preset:t.profile?"glasses:"+t.profile:t.preset||"glasses",start:"",duration:"20",strength:b?String(b.strength):"",pop:b?String(b.pop):"",edge:b?String(b.edge):"",model:"vda",audio:"original",swap:!!t.swap,open:false};
   if(b)TUNE[f.id]={base:{strength:b.strength,pop:b.pop,edge:b.edge},swap:!!t.swap,scenes:t.scenes||{}}}}
 function sendTune(fid,unloading){const f=readForm(fid);if(!f)return;const t=TUNE[fid];
   fetch(`/api/files/${fid}/tuning`,{method:"POST",keepalive:!!unloading,headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({preset:f.preset||"glasses",swap:t?!!t.swap:!!f.swap,base:t?t.base:null,scenes:t?t.scenes:{}})}).catch(()=>{})}
+    body:JSON.stringify({...psplit(f.preset),swap:t?!!t.swap:!!f.swap,base:t?t.base:null,scenes:t?t.scenes:{}})}).catch(()=>{})}
 function saveTune(fid){if(!fid)return;clearTimeout(SAVE[fid]);SAVE[fid]=setTimeout(()=>{delete SAVE[fid];sendTune(fid)},400)}
 window.addEventListener("pagehide",()=>{for(const fid in SAVE){clearTimeout(SAVE[fid]);delete SAVE[fid];sendTune(fid,true)}});
 // edits made on the card itself (glasses choice, the Options fields) count as tuning too
@@ -1316,7 +1374,7 @@ $("#files").addEventListener("change",e=>{const c=e.target.closest(".card"),n=e.
 const T={file:null,samples:[],pending:[],cur:null,cache:{},mode:"ana",poll:null,status:""};
 const sl=["strength","pop","edge"];
 const tune=()=>TUNE[T.file];
-function presetBase(fid){const f=readForm(fid)||{};const pv=PRESET_VALS[f.preset||"glasses"];
+function presetBase(fid){const f=readForm(fid)||{};const pv=pvals(f.preset);
   return{strength:f.strength!==""&&f.strength!=null?+f.strength:pv.strength,pop:f.pop!==""&&f.pop!=null?+f.pop:pv.pop,edge:f.edge!==""&&f.edge!=null?+f.edge:2}}
 function sampleAt(ms){return T.samples.find(s=>s.ms==ms)}
 function owner(ms){ // which tuned scene (if any) a frame falls in: its own first, else one whose span covers it
@@ -1395,7 +1453,7 @@ let pending=false;
 function draw(){if(pending)return;pending=true;requestAnimationFrame(()=>{pending=false;
   const S=T.cache[T.file+":"+T.cur];if(!S)return;const cv=$("#view");cv.width=S.W;cv.height=S.H;const ctx=cv.getContext("2d");
   if(T.mode=="orig")ctx.putImageData(S.orig,0,0);else if(T.mode=="depth")ctx.putImageData(S.dimg,0,0);
-  else{const img=ctx.createImageData(S.W,S.H);renderStereo(S,{...cfgFor(T.cur),colors:tunerColors()},img);ctx.putImageData(img,0,0)}})}
+  else{const img=ctx.createImageData(S.W,S.H);renderStereo(S,{...cfgFor(T.cur),mats:tunerMats()},img);ctx.putImageData(img,0,0)}})}
 function syncCard(){ // whole-video settings go into the card's options; scene settings ride along with the job
   const c=document.getElementById("f-"+T.file);if(!c||!tune())return;const b=tune().base;
   c.querySelector('[name=strength]').value=b.strength;c.querySelector('[name=pop]').value=b.pop;c.querySelector('[name=edge]').value=b.edge;c.querySelector('[name=swap]').checked=!!tune().swap;
@@ -1414,11 +1472,19 @@ $("#scope").onclick=e=>{const b=e.target.closest("button");if(!b||T.cur==null)re
   else{const o=owner(T.cur);if(o!=null)delete sc[o]}
   loadSliders();draw();syncCard()};
 $("#tuse").onclick=closeTuner;
-$("#gsel").onclick=e=>{const b=e.target.closest("button");if(!b)return;const c=document.getElementById("f-"+T.file);
-  const r=c&&c.querySelector(`input[name="p-${T.file}"][value="${b.dataset.p}"]`);if(r)r.checked=true;showGlasses();draw();saveTune(T.file)};
+$("#gsel").onchange=()=>{const r=radio(T.file,$("#gsel").value);if(r)r.checked=true;showGlasses();draw();saveTune(T.file)};
 $("#tfx").onclick=()=>{if(document.fullscreenElement)document.exitFullscreen()};
+// Calibrate new glasses: hand the frame on screen to the calibration page (one picture per eye) so its last step shows this video
+$("#tcal").onclick=()=>{try{sessionStorage.removeItem("pop3d.calib");const S=T.cache[T.file+":"+T.cur];
+    if(S){const url=V=>{const c=document.createElement("canvas");c.width=S.W;c.height=S.H;const x=c.getContext("2d"),im=x.createImageData(S.W,S.H),o=im.data,N=S.W*S.H;
+        for(let i=0;i<N;i++){o[4*i]=V[i]*255+.5;o[4*i+1]=V[N+i]*255+.5;o[4*i+2]=V[2*N+i]*255+.5;o[4*i+3]=255}x.putImageData(im,0,0);return c.toDataURL("image/jpeg",.92)};
+      const [L,R]=stereoViews(S,{...cfgFor(T.cur),swap:false});sessionStorage.setItem("pop3d.calib",JSON.stringify({L:url(L),R:url(R)}))}}catch(e){}
+  location.href="/calibrate?file="+T.file};
+// back from the calibration page: use the new glasses for the video it was opened from
+function pickFromHash(){const m=location.hash.match(/^#glasses=([^&]+)&file=(\w+)$/);if(!m)return;
+  const r=radio(m[2],glassVal({id:decodeURIComponent(m[1])}));if(!r)return;r.checked=true;history.replaceState(null,"",location.pathname);saveTune(m[2])}
 $("#tfull").onclick=()=>{const s=$("#stage");document.fullscreenElement?document.exitFullscreen():s.requestFullscreen&&s.requestFullscreen()};
-$("#treset").onclick=()=>{if(T.cur==null)return;const pv=PRESET_VALS[(readForm(T.file)||{}).preset||"glasses"];const o=owner(T.cur);
+$("#treset").onclick=()=>{if(T.cur==null)return;const pv=pvals((readForm(T.file)||{}).preset);const o=owner(T.cur);
   const tgt=o!=null?tune().scenes[o]:tune().base;tgt.strength=pv.strength;tgt.pop=pv.pop;tgt.edge=2;loadSliders();draw();syncCard()};
 $("#tmore").onclick=()=>requestSamples({count:8});
 $("#tat").onkeydown=e=>{if(e.key!="Enter")return;const t=parseT(e.target.value);if(isNaN(t)){$("#terr").textContent="Type a time like 1:12:30.";return}

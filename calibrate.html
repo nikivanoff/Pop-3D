@@ -14,6 +14,7 @@ body{margin:0;font:1rem/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;backg
 header{flex:none;display:flex;align-items:center;gap:.7rem;padding:.55rem .9rem;border-bottom:1px solid var(--line)}
 .brand{font-weight:900;font-size:1.1rem;letter-spacing:.16em;color:#fff;text-shadow:-2px 0 var(--red),2px 0 var(--cyan);white-space:nowrap}
 #where{color:var(--muted);font-size:.85rem;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:34rem){.brand{display:none}}
 #prog{flex:none;height:.25rem;background:var(--panel2)}#prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--red),var(--gold),var(--cyan));transition:width .2s}
 main{flex:1;min-height:0;display:flex;flex-direction:column;gap:.7rem;padding:.9rem;width:100%;max-width:74rem;margin:0 auto;overflow:auto}
 h1{margin:0;font-size:1.45rem;line-height:1.2;letter-spacing:-.01em}
@@ -143,7 +144,7 @@ if(typeof module!="undefined")module.exports=P3G;
 const $=s=>document.querySelector(s), esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const LENS_CSS={red:"#e0241b",green:"#1fb53a",magenta:"#d42bd0",cyan:"#19c9e6",blue:"#2440e0",amber:"#e0a11a",other:"linear-gradient(135deg,#777,#bbb)"};
 const EYE={L:"LEFT",R:"RIGHT"}, OTHER={L:"R",R:"L"}, COLS=["red","green","blue"], COL_CSS=["#f00","#0f0","#00f"];
-const GREY=[0,36,73,109,146,182,219,255];   // the 8 grey steps (sRGB), even to the eye
+const GREY=[0,14,28,50,82,124,178,255];   // the 8 grey steps (sRGB): each about 2.5 times the light of the one before
 const toLin=c=>{const x=c/255;return x<=0.04045?x/12.92:Math.pow((x+0.055)/1.055,2.4)};
 const q=new URLSearchParams(location.search);
 const S={i:0,lens:{L:null,R:null},g:{L:[null,null,null],R:[null,null,null]},skip:false,ghost:[0,0],balance:0,seeded:false,
@@ -196,7 +197,7 @@ function scene(eye){
     for(let i=-40;i<=W+40;i+=8)x.lineTo(i+sh(d),base-amp*(.55+.45*Math.sin(i*f+ph))*(.6+.4*Math.sin(i*f*2.7+ph*2)));x.lineTo(W+40,hz+2);x.fill()};
   ridge(-1.4,"#8fa3c4",hz-10,95,.011,1);ridge(-1.1,"#5f8a63",hz,62,.017,4);ridge(-.8,"#3f6f45",hz+2,34,.031,2);
   for(let r=0;r<26;r++){const f0=r/26,f1=(r+1)/26,y0=hz+(H-hz)*f0*f0,y1=hz+(H-hz)*f1*f1,d=-.7+2.1*f0,w=26+170*f0;
-    for(let k=-1;k<W/w+2;k++){x.fillStyle=(k+r)%2?"#b9a27a":"#7d6a4c";x.fillRect(W/2+(k-Math.ceil(W/w/2))*w+sh(d),y0,w+1,y1-y0+1)}}
+    const n=Math.ceil(W/w/2)+1;for(let k=-n;k<n;k++){x.fillStyle=(k+r)&1?"#b9a27a":"#7d6a4c";x.fillRect(W/2+k*w+sh(d),y0,w+1,y1-y0+1)}}
   const ball=(cx,cy,r,d,col)=>{const px=cx+sh(d);x.fillStyle="rgba(0,0,0,.28)";x.beginPath();x.ellipse(px,cy+r*.95,r*.9,r*.22,0,0,7);x.fill();
     const gr=x.createRadialGradient(px-r*.35,cy-r*.4,r*.1,px,cy,r);gr.addColorStop(0,"#fff");gr.addColorStop(.25,col);gr.addColorStop(1,"#111");x.fillStyle=gr;x.beginPath();x.arc(px,cy,r,0,7);x.fill()};
   ball(W*.16,hz+40,30,-.3,"#d93a2b");ball(W*.36,hz+52,34,-.1,"#2faa46");ball(W*.57,hz+46,32,-.2,"#2f55d6");ball(W*.76,hz+60,36,0,"#e6c229");
