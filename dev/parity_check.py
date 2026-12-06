@@ -26,8 +26,13 @@ if glasses in pop3d_glasses.BUILTIN:
     ML, MR = pop3d_glasses.BUILTIN[glasses]["ML"], pop3d_glasses.BUILTIN[glasses]["MR"]
     if glasses == "red-cyan":
         assert (ML, MR) == (c3.DUBOIS_L, c3.DUBOIS_R), "the converter's red-cyan matrices have changed"
+    bright = 0.0
 else:
-    ML, MR = pop3d_glasses.load_matrix_file(glasses)  # what pop3d_run.py --matrix-file does
+    prof = pop3d_glasses.load_profile_file(glasses)  # what pop3d_run.py --matrix-file does
+    ML, MR, bright = prof["ML"], prof["MR"], prof["bright"]
+    if bright > 0:
+        _to_srgb, _q = c3.to_srgb, 1.0 / (1.0 + bright)
+        c3.to_srgb = lambda x: _to_srgb(x.clamp(0, 1) ** _q)
 strength, pop, edge = 3.0, 0.3, 2
 
 img = torch.from_numpy(np.array(Image.open(f"{d}/{ms}.jpg").convert("RGB"))).permute(2, 0, 1).float() / 255
@@ -45,7 +50,7 @@ PAGE_JS = f"""async()=>{{const im=await loadImg('/api/files/{fid}/frames/{ms}.jp
   x.drawImage(im,0,0);const a=x.getImageData(0,0,W,H).data;x.drawImage(dm,0,0);const dd=x.getImageData(0,0,W,H).data;const N=W*H;
   const S={{W,H,srcW:W,r:new Float32Array(N),g:new Float32Array(N),b:new Float32Array(N),depth:new Float32Array(N)}};
   for(let i=0;i<N;i++){{S.r[i]=a[4*i]/255;S.g[i]=a[4*i+1]/255;S.b[i]=a[4*i+2]/255;S.depth[i]=dd[4*i]/255}}
-  const o=new ImageData(W,H);renderStereo(S,{{strength:{strength},pop:{pop},edge:{edge},swap:false,mats:{json.dumps([ML, MR])}}},o);
+  const o=new ImageData(W,H);renderStereo(S,{{strength:{strength},pop:{pop},edge:{edge},swap:false,mats:{json.dumps([ML, MR])},bright:{bright}}},o);
   x.putImageData(o,0,0);return c.toDataURL('image/png')}}"""
 
 CHROME_DRIVER = r"""

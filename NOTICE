@@ -37,6 +37,16 @@ Downloaded by make-it-3d's setup at first use, under their own licences:
 Anaglyph colour matrices: Eric Dubois, least-squares projection method
 (red-cyan as used by make-it-3d; green-magenta as used by the Bino player).
 
+--------------------------------------------------------------------------------
+assets/calibrate-clip.mp4 (shipped with Pop 3D)
+A 10-second excerpt, without sound, of Tears of Steel, with a depth video made
+from it by Video Depth Anything placed below the picture. Re-encoded and cropped.
+  (CC) Blender Foundation | mango.blender.org
+  Licensed under Creative Commons Attribution 3.0:
+  https://creativecommons.org/licenses/by/3.0/
+The Blender Foundation does not endorse Pop 3D. The film's soundtrack is not included.
+
+--------------------------------------------------------------------------------
 The app window is pywebview (BSD-3-Clause), installed on first run: https://pywebview.flowrl.com
 
 ffmpeg is required and installed separately by the user: https://ffmpeg.org

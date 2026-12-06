@@ -39,6 +39,7 @@ APP = {}  # set by pop3d_app.py when the page lives in its own window: {"pick": 
 TUNING = HOME / "tuning.json"  # saved tuner settings, one entry per video (see file_key)
 PROFILES = glasses.Store(HOME / "profiles.json")  # glasses profiles saved by the calibration page
 CALIBRATE = Path(__file__).with_name("calibrate.html")  # the calibration page, served at /calibrate
+CALIBRATE_CLIP = Path(__file__).with_name("assets") / "calibrate-clip.mp4"
 
 
 def default_out_dir():
@@ -345,6 +346,10 @@ def build_job(st, body):
     end = min(total, start + length) if (length and total) else (start + length if length else total)
 
     base = read_settings(body)
+    if profile and profile.get("depth"):  # blank strength / pop: start from what was chosen for these glasses
+        for k in ("strength", "pop"):
+            if base[k] is None:
+                base[k] = profile["depth"][k]
     scenes = []
     for i, sc in enumerate(body.get("scenes") or []):
         a, b = float(sc["start"]), float(sc["end"])
@@ -781,6 +786,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, PAGE.encode(), "text/html; charset=utf-8")
         if u.path == "/calibrate":
             return self.send(200, CALIBRATE.read_bytes(), "text/html; charset=utf-8")
+        if u.path == "/calibrate-clip.mp4":  # the film scene the calibration page uses (CC BY, see README)
+            return self.send(200, CALIBRATE_CLIP.read_bytes(), "video/mp4")
         if u.path == "/api/profiles":
             return self.send(200, {"profiles": PROFILES.list()})
         if u.path == "/api/version":
@@ -1138,6 +1145,7 @@ body.boot main{visibility:hidden}#setup.error .bar{display:none}
   <div id="strip"></div>
 </div>
 
+/*STEREO*/
 <script>
 const $=s=>document.querySelector(s), esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const PRESETS=[["glasses","Red-cyan glasses","Red lens on the left eye"],["glasses_gm","Green-magenta glasses","Truer colour · green lens on the left eye"],["projector","3D projector","Half SBS 1080p, gentler"],["tv","3D TV","Half SBS 1080p"],["vr","VR headset","Full side-by-side"]];
@@ -1149,7 +1157,7 @@ const GL=()=>state.profiles||[];
 const glassVal=p=>p.id=="red-cyan"?"glasses":p.id=="green-magenta"?"glasses_gm":"glasses:"+p.id;
 const glassOf=v=>GL().find(p=>glassVal(p)==v);
 const psplit=v=>{v=v||"glasses";return v.startsWith("glasses:")?{preset:"glasses",profile:v.slice(8)}:{preset:v}};
-const pvals=v=>PRESET_VALS[v]||PRESET_VALS.glasses;
+const pvals=v=>{const g=glassOf(v);return g&&g.depth?{...PRESET_VALS.glasses,...g.depth}:PRESET_VALS[v]||PRESET_VALS.glasses};  // calibrated glasses carry their own 3D settings
 const watchWith=()=>[...GL().map(p=>[glassVal(p),p.name,p.builtin?(PRESETS.find(x=>x[0]==glassVal(p))||[])[2]:`${p.lens.L} lens on the left eye, ${p.lens.R} on the right`+(p.screen?" · "+p.screen:"")]),...PRESETS.slice(2)];
 const radio=(fid,v)=>[...document.querySelectorAll(`#f-${fid} input[name="p-${fid}"]`)].find(r=>r.value==v);
 let state={files:[],jobs:[]}, forms={};
@@ -1282,72 +1290,8 @@ async function refresh(){
 }
 refresh();setInterval(refresh,1500);
 
-/* ---------- stereo renderer (mirrors convert3d.py: dilation, z-ordered splat at 2x, background fill, Dubois) ---------- */
-// Dubois least-squares matrices, same values the converter uses (rows = output R,G,B)
-const COLOR_MATS={
-  "red-cyan":[[[0.456,0.500,0.176],[-0.040,-0.038,-0.016],[-0.015,-0.021,-0.005]],
-              [[-0.043,-0.088,-0.002],[0.378,0.734,-0.018],[-0.072,-0.113,1.226]]],
-  "green-magenta":[[[-0.062,-0.158,-0.039],[0.284,0.668,0.143],[-0.015,-0.027,0.021]],
-                   [[0.529,0.705,0.024],[-0.016,-0.015,-0.065],[0.009,0.075,0.937]]]};
-const LIN=new Float32Array(4097);for(let i=0;i<=4096;i++){const x=i/4096;LIN[i]=x<=0.04045?x/12.92:Math.pow((x+0.055)/1.055,2.4)}
-const SRGB=new Uint8ClampedArray(4097);for(let i=0;i<=4096;i++){const x=i/4096;SRGB[i]=Math.round(255*(x<=0.0031308?x*12.92:1.055*Math.pow(x,1/2.4)-0.055))}
-const lin=v=>LIN[(v<0?0:v>1?1:v)*4096|0], srgb=v=>SRGB[(v<0?0:v>1?1:v)*4096|0];
-
-function maxFilter(src,W,H,r){ if(r<=0)return src; const tmp=new Float32Array(W*H), out=new Float32Array(W*H);
-  for(let y=0;y<H;y++){const o=y*W;for(let x=0;x<W;x++){let m=0;const a=Math.max(0,x-r),b=Math.min(W-1,x+r);for(let k=a;k<=b;k++){const v=src[o+k];if(v>m)m=v}tmp[o+x]=m}}
-  for(let x=0;x<W;x++){for(let y=0;y<H;y++){let m=0;const a=Math.max(0,y-r),b=Math.min(H-1,y+r);for(let k=a;k<=b;k++){const v=tmp[k*W+x];if(v>m)m=v}out[y*W+x]=m}}
-  return out}
-function eyeView(S,disp,bg,sign,out){ // out: Float32Array 3*W*H (planar)
-  const {W,H,r,g,b}=S, W2=W*2, N=W*H;
-  const zb=new Float32Array(W2), cr=new Float32Array(W2), cg=new Float32Array(W2), cb=new Float32Array(W2);
-  for(let y=0;y<H;y++){const o=y*W;
-    zb.fill(-1e9);
-    for(let x2=0;x2<W2;x2++){ // bilinear upsample (align_corners=False) of colour and disparity
-      let sx=(x2+0.5)/2-0.5; if(sx<0)sx=0; let x0=sx|0; if(x0>W-1)x0=W-1; const x1=x0<W-1?x0+1:x0, f=sx-x0;
-      const i0=o+x0,i1=o+x1, d=disp[i0]+(disp[i1]-disp[i0])*f;
-      const tx=Math.round(x2+sign*d); if(tx<0||tx>=W2)continue;
-      if(d>=zb[tx]-1e-4){ if(d>zb[tx])zb[tx]=d;
-        cr[tx]=r[i0]+(r[i1]-r[i0])*f; cg[tx]=g[i0]+(g[i1]-g[i0])*f; cb[tx]=b[i0]+(b[i1]-b[i0])*f; }
-    }
-    for(let x=0;x<W;x++){const a=2*x,c=a+1, ha=zb[a]<=-1e8, hc=zb[c]<=-1e8, holes=(ha+hc)/2;
-      let R=((ha?0:cr[a])+(hc?0:cr[c]))/2, G=((ha?0:cg[a])+(hc?0:cg[c]))/2, B=((ha?0:cb[a])+(hc?0:cb[c]))/2;
-      if(holes>0){ // fill from the background side with a backward warp
-        let px=x-sign*bg[o+x]*(W-1)/(2*W); if(px<0)px=0; if(px>W-1)px=W-1; const p0=px|0, p1=p0<W-1?p0+1:p0, f=px-p0, j0=o+p0, j1=o+p1;
-        const fr=r[j0]+(r[j1]-r[j0])*f, fg=g[j0]+(g[j1]-g[j0])*f, fb=b[j0]+(b[j1]-b[j0])*f;
-        if(holes>0.99){R=fr;G=fg;B=fb}else{R+=fr*holes;G+=fg*holes;B+=fb*holes}
-      }
-      const i=o+x; out[i]=R; out[N+i]=G; out[2*N+i]=B;
-    }
-  }
-}
-function stereoViews(S,p){ // the left-eye and right-eye pictures, each a Float32Array 3*W*H (planar)
-  const {W,H}=S, N=W*H;
-  const edge=Math.round(p.edge*W/S.srcW);
-  const d=maxFilter(S.depth,W,H,edge);
-  const maxd=p.strength/100*W, disp=new Float32Array(N), bg=new Float32Array(N);
-  for(let i=0;i<N;i++)disp[i]=maxd*(d[i]-p.pop);
-  const bk=Math.max(3,(maxd|0)|1)>>1; // horizontal min filter = eroded disparity for hole fill
-  for(let y=0;y<H;y++){const o=y*W;for(let x=0;x<W;x++){let m=1e9;const a=Math.max(0,x-bk),b=Math.min(W-1,x+bk);for(let k=a;k<=b;k++){const v=disp[o+k];if(v<m)m=v}bg[o+x]=m}}
-  let L=new Float32Array(3*N), R=new Float32Array(3*N);
-  eyeView(S,disp,bg,+1,L); eyeView(S,disp,bg,-1,R);
-  if(p.swap)[L,R]=[R,L];
-  return [L,R];
-}
-function renderStereo(S,p,img){ // p.mats = [ML,MR] of a glasses profile, or p.colors = a built-in pair
-  const [DL,DR]=p.mats||COLOR_MATS[p.colors||"red-cyan"];
-  const N=S.W*S.H, [L,R]=stereoViews(S,p);
-  const o=img.data;
-  for(let i=0;i<N;i++){
-    const l0=lin(L[i]),l1=lin(L[N+i]),l2=lin(L[2*N+i]),r0=lin(R[i]),r1=lin(R[N+i]),r2=lin(R[2*N+i]);
-    o[4*i]=srgb(DL[0][0]*l0+DL[0][1]*l1+DL[0][2]*l2+DR[0][0]*r0+DR[0][1]*r1+DR[0][2]*r2);
-    o[4*i+1]=srgb(DL[1][0]*l0+DL[1][1]*l1+DL[1][2]*l2+DR[1][0]*r0+DR[1][1]*r1+DR[1][2]*r2);
-    o[4*i+2]=srgb(DL[2][0]*l0+DL[2][1]*l1+DL[2][2]*l2+DR[2][0]*r0+DR[2][1]*r1+DR[2][2]*r2);
-    o[4*i+3]=255;
-  }
-}
-
 /* ---------- tuner ---------- */
-function tunerMats(){const g=glassOf((readForm(T.file)||{}).preset||"glasses");return g?[g.ML,g.MR]:COLOR_MATS["red-cyan"]}
+function tunerGlasses(){const g=glassOf((readForm(T.file)||{}).preset||"glasses");return {mats:g?[g.ML,g.MR]:COLOR_MATS["red-cyan"],bright:g&&g.bright||0}}
 function showGlasses(){const pr=(readForm(T.file)||{}).preset||"glasses",g=glassOf(pr);
   $("#gsel").innerHTML=GL().map(p=>`<option value="${esc(glassVal(p))}">${esc(p.name)}</option>`).join("")+(g?"":`<option value="" disabled>${esc((PRESETS.find(x=>x[0]==pr)||[0,pr])[1])} (not glasses)</option>`);
   $("#gsel").value=g?pr:"";
@@ -1453,7 +1397,7 @@ let pending=false;
 function draw(){if(pending)return;pending=true;requestAnimationFrame(()=>{pending=false;
   const S=T.cache[T.file+":"+T.cur];if(!S)return;const cv=$("#view");cv.width=S.W;cv.height=S.H;const ctx=cv.getContext("2d");
   if(T.mode=="orig")ctx.putImageData(S.orig,0,0);else if(T.mode=="depth")ctx.putImageData(S.dimg,0,0);
-  else{const img=ctx.createImageData(S.W,S.H);renderStereo(S,{...cfgFor(T.cur),mats:tunerMats()},img);ctx.putImageData(img,0,0)}})}
+  else{const img=ctx.createImageData(S.W,S.H);renderStereo(S,{...cfgFor(T.cur),...tunerGlasses()},img);ctx.putImageData(img,0,0)}})}
 function syncCard(){ // whole-video settings go into the card's options; scene settings ride along with the job
   const c=document.getElementById("f-"+T.file);if(!c||!tune())return;const b=tune().base;
   c.querySelector('[name=strength]').value=b.strength;c.querySelector('[name=pop]').value=b.pop;c.querySelector('[name=edge]').value=b.edge;c.querySelector('[name=swap]').checked=!!tune().swap;
@@ -1478,7 +1422,8 @@ $("#tfx").onclick=()=>{if(document.fullscreenElement)document.exitFullscreen()};
 $("#tcal").onclick=()=>{try{sessionStorage.removeItem("pop3d.calib");const S=T.cache[T.file+":"+T.cur];
     if(S){const url=V=>{const c=document.createElement("canvas");c.width=S.W;c.height=S.H;const x=c.getContext("2d"),im=x.createImageData(S.W,S.H),o=im.data,N=S.W*S.H;
         for(let i=0;i<N;i++){o[4*i]=V[i]*255+.5;o[4*i+1]=V[N+i]*255+.5;o[4*i+2]=V[2*N+i]*255+.5;o[4*i+3]=255}x.putImageData(im,0,0);return c.toDataURL("image/jpeg",.92)};
-      const [L,R]=stereoViews(S,{...cfgFor(T.cur),swap:false});sessionStorage.setItem("pop3d.calib",JSON.stringify({L:url(L),R:url(R)}))}}catch(e){}
+      const [L,R]=stereoViews(S,{...cfgFor(T.cur),swap:false});const N=S.W*S.H,O=new Float32Array(3*N);O.set(S.r);O.set(S.g,N);O.set(S.b,2*N);
+      sessionStorage.setItem("pop3d.calib",JSON.stringify({O:url(O),L:url(L),R:url(R)}))}}catch(e){}
   location.href="/calibrate?file="+T.file};
 // back from the calibration page: use the new glasses for the video it was opened from
 function pickFromHash(){const m=location.hash.match(/^#glasses=([^&]+)&file=(\w+)$/);if(!m)return;
@@ -1493,6 +1438,16 @@ document.addEventListener("keydown",e=>{if(!$("#tuner").classList.contains("on")
   const ns=T.samples.map(s=>s.ms),i=ns.indexOf(T.cur);
   if(e.key=="ArrowRight"&&i<ns.length-1)pick(ns[i+1]);if(e.key=="ArrowLeft"&&i>0)pick(ns[i-1]);if(e.key=="Escape"&&!document.fullscreenElement)closeTuner()});
 </script></body></html>"""
+
+
+def stereo_scripts():
+    """The glasses solver and the stereo renderer, taken from calibrate.html: the tuner uses the same code as
+    the calibration page, so there is one copy of each in JavaScript."""
+    html = CALIBRATE.read_text(encoding="utf-8")
+    return "\n".join(m.group(0) for m in re.finditer(r'<script id="(?:solver|stereo)">.*?</script>', html, re.S))
+
+
+PAGE = PAGE.replace("/*STEREO*/", stereo_scripts())
 
 
 class Server(ThreadingHTTPServer):

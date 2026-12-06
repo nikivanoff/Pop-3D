@@ -69,7 +69,7 @@ if ($leak) { throw "the build folder's path is written inside: $($leak.Path -joi
 # ---- the app
 New-Item -ItemType Directory -Force "$stage\app\assets" | Out-Null
 Copy-Item "$root\pop3d.py", "$root\pop3d_app.py", "$root\pop3d_run.py", "$root\pop3d_sample.py", "$root\pop3d_glasses.py", "$root\calibrate.html" "$stage\app"
-Copy-Item "$root\assets\pop3d.ico" "$stage\app\assets"
+Copy-Item "$root\assets\pop3d.ico", "$root\assets\calibrate-clip.mp4" "$stage\app\assets"
 Copy-Item "$root\README.txt", "$root\LICENSE", "$root\NOTICE" $stage
 
 # ---- the launcher

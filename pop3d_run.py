@@ -10,7 +10,8 @@ the sound drift when sections are joined.
 
 --colors green-magenta swaps in Eric Dubois's least-squares matrices for green/magenta
 (TrioScopics / TriOviz-style) glasses, green lens on the left eye.
---matrix-file uses the matrices of a glasses profile made by Pop 3D's calibration page (see pop3d_glasses.py).
+--matrix-file uses the matrices (and brightness lift) of a glasses profile made by Pop 3D's calibration page
+(see pop3d_glasses.py).
 """
 import subprocess as _sp
 import sys
@@ -77,9 +78,13 @@ if "--matrix-file" in args:
         sys.exit("--matrix-file needs a file")
     import pop3d_glasses  # next to this file; standard library only
     try:
-        c3.DUBOIS_L, c3.DUBOIS_R = pop3d_glasses.load_matrix_file(args[i + 1])
+        profile = pop3d_glasses.load_profile_file(args[i + 1])
     except (OSError, ValueError) as e:
         sys.exit(f"couldn't read the glasses profile {args[i + 1]}: {e}")
+    c3.DUBOIS_L, c3.DUBOIS_R = profile["ML"], profile["MR"]
+    if profile["bright"] > 0:  # lift what reaches the eyes (anaglyph only: to_srgb is only used there)
+        _to_srgb, _q = c3.to_srgb, 1.0 / (1.0 + profile["bright"])
+        c3.to_srgb = lambda x: _to_srgb(x.clamp(0, 1) ** _q)
     del args[i:i + 2]
 sys.argv = ["convert3d.py"] + args
 c3.main()

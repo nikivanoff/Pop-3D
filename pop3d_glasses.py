@@ -24,6 +24,12 @@ user's own screen in place of laboratory spectra:
   ghost   MR -= kL . (ML.1) y^T       cancels the right picture's leak into the left eye (y = luminance row)
           ML -= kR . (MR.1) y^T       and the other way round
   balance b > 0 dims the right eye's picture by (1 - b), b < 0 the left one by (1 + b)
+
+A profile can also carry
+  bright  0..1, a lift that makes up for the light the lenses take away: what reaches the eyes becomes
+          clamp(ML.l + MR.r) ^ (1 / (1 + bright)) in linear light, before sRGB (pop3d_run.py, renderStereo)
+  depth   {"strength", "pop"}: the 3D strength and pop-out the person chose for this screen, used as the
+          starting point for videos rendered with these glasses
 """
 import base64
 import datetime
@@ -178,6 +184,12 @@ def clean_profile(p):
         t = {e: _vec(t.get(e), 3, 0.0, 1.0, "lens measurements") for e in ("L", "R")}
     ghost = _vec(p.get("ghost", [0, 0]), 2, 0.0, 1.0, "ghost values")
     balance = _vec([p.get("balance", 0)], 1, -1.0, 1.0, "balance")[0]
+    bright = _vec([p.get("bright", 0)], 1, 0.0, 1.0, "brightness")[0]
+    depth = None
+    if p.get("depth") is not None:
+        d = p["depth"] if isinstance(p["depth"], dict) else {}
+        depth = {"strength": _vec([d.get("strength")], 1, 0.2, 6.0, "depth")[0],
+                 "pop": _vec([d.get("pop")], 1, 0.0, 1.0, "depth")[0]}
     if p.get("ML") is not None or p.get("MR") is not None:
         ml, mr = _mat(p.get("ML"), "left matrix"), _mat(p.get("MR"), "right matrix")
     elif t is not None:
@@ -191,7 +203,10 @@ def clean_profile(p):
     out = {"v": 1, "name": name, "lens": lens}
     if t is not None:
         out["t"] = t
-    out.update(ghost=ghost, balance=balance, ML=ml, MR=mr, screen=_text(p.get("screen"), 60), created=created)
+    out.update(ghost=ghost, balance=balance, bright=bright)
+    if depth:
+        out["depth"] = depth
+    out.update(ML=ml, MR=mr, screen=_text(p.get("screen"), 60), created=created)
     return out
 
 
@@ -201,9 +216,18 @@ def matrices(p):
     return p["ML"], p["MR"]
 
 
-def load_matrix_file(path):
+def load_profile_file(path):
+    """A profile from a .json file, checked; it may have no name (pop3d_run.py --matrix-file)."""
     with open(path, encoding="utf-8") as fh:
-        return matrices(json.load(fh))
+        p = json.load(fh)
+    if not isinstance(p, dict):
+        raise ValueError("That isn't a Pop 3D glasses profile.")
+    return clean_profile(dict(p, name=p.get("name") or "glasses"))
+
+
+def load_matrix_file(path):
+    p = load_profile_file(path)
+    return p["ML"], p["MR"]
 
 
 def encode(p):

@@ -132,13 +132,17 @@ Open it on the screen you'll watch on, set up the way you watch films, then:
 
 1. **Your glasses.** Pick the colour over each eye. For unusual or off-brand lenses you can tick a short extra
    check: one eye at a time, tap the grey square that looks as bright as a red, a green and a blue patch.
-2. **Ghosting.** One eye at a time, slide until the word meant for the other eye fades away.
-3. **Pick the best.** Compare a few versions on a 3D picture: more or less evening-out of the two eyes'
-   brightness, and the nearest built-in.
+2. **Match the picture.** The original picture sits next to its 3D version. Look at the original without
+   glasses, then at the 3D one with them, and move **Brightness** until they feel about as bright. Then wink
+   each eye and move the balance slider toward the eye that sees it darker. If you see double edges, an
+   optional extra step fixes them: one eye at a time, slide until the word meant for the other eye fades.
+3. **Depth.** A ten-second film scene plays in 3D with your settings. Raise **3D strength** until the depth
+   feels good, lower it if your eyes strain, and use **Pop-out** to bring things in front of the screen.
+   These become the starting depth for videos you watch with these glasses.
 4. **Name and save.**
 
-It takes about two minutes; you judge everything by eye with the glasses on, and the result is only as good as
-those judgements. Render a short preview and check it on the real screen. Some lenses can't show full colour
+When you open it from the tuner, step 2 uses a frame of your own video. It takes about two minutes; you judge
+everything by eye with the glasses on, and the result is only as good as those judgements. Render a short preview and check it on the real screen. Some lenses can't show full colour
 whatever the settings: **red-green glasses block blue in both eyes**, so with them calibration aims for a
 clean, evenly bright picture close to black-and-white. Red-cyan and green-magenta pairs can keep more colour.
 
@@ -146,9 +150,11 @@ Your glasses then appear under "Watch it with" on every video and in the tuner. 
 **glasses code**, a line of text holding the whole profile, which you can copy, keep, or give to someone with
 the same glasses. Paste one under **I have a glasses code** on the calibration page. Nothing is stored online.
 
-| Your glasses | Ghost test | Picking a version |
+| Your glasses | Match the picture | Depth |
 |---|---|---|
-| ![Choosing the lens colour for each eye on a phone, with a note that red and green lenses block blue](docs/screenshots/calibrate-lenses.png) | ![The ghost test on a phone: the words LEFT and RIGHT with a slider](docs/screenshots/calibrate-ghost.png) | ![Picking between four versions of a made-up 3D test scene](docs/screenshots/calibrate-pick.png) |
+| ![Choosing the lens colour for each eye on a phone, with a note that red and green lenses block blue](docs/screenshots/calibrate-lenses.png) | ![A film frame next to its 3D version, with Brightness and balance sliders](docs/screenshots/calibrate-match.png) | ![A short film scene playing in 3D on a phone, with 3D strength and pop-out sliders](docs/screenshots/calibrate-depth.png) |
+
+The scene in the depth step is from *Tears of Steel* (see [Credits](#credits)).
 
 ## Sound and subtitles
 
@@ -241,7 +247,8 @@ What is Pop 3D's own work, for the curious:
 - **Green-magenta 3D.** make-it-3d renders red-cyan only. Pop 3D supplies the green-magenta colour matrices
   to it when it runs (`pop3d_run.py`), without editing its files.
 - **Glasses calibration** (`calibrate.html`, `pop3d_glasses.py`). A short test on your own screen and a
-  least-squares solver, after Dubois's method, that turns what you saw into colour matrices for your glasses.
+  least-squares solver, after Dubois's method, that turns what you saw into colour matrices for your glasses,
+  plus a brightness lift and a default depth for them.
 - **Audio and subtitles.** The converter's own audio step is switched off; Pop 3D copies the original tracks
   and subtitles into the result itself, and picks MP4 or MKV to suit them.
 - **The app.** Local server, job queue, saved tuning per video, file details, desktop window, and the Windows
@@ -257,6 +264,10 @@ About 2,000 lines of Python and of the page's HTML, CSS and JavaScript, all in t
   **[Depth Anything V2](https://github.com/DepthAnything/Depth-Anything-V2)** (Apache-2.0, Small models): the depth estimation.
 - **Eric Dubois**: the least-squares anaglyph colour matrices, red-cyan and green-magenta, and the
   least-squares method the glasses calibration follows.
+- **[Tears of Steel](https://mango.blender.org)**, (CC) Blender Foundation | mango.blender.org, licensed
+  [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/): a ten-second excerpt, without sound, is the
+  scene in the calibration's depth step (`assets/calibrate-clip.mp4`, the picture with its depth video below
+  it, made by the converter's depth model).
 - **[ffmpeg](https://ffmpeg.org)**: reading, encoding and muxing.
 - **[pywebview](https://pywebview.flowrl.com)** (BSD-3-Clause): the app window.
 

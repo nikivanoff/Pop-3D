@@ -27,8 +27,11 @@ Each video gets three steps:
   3 CONVERT         Renders the whole video, scene by scene where you tuned scenes, and joins it.
 Red-cyan is the default. Projector, 3D TV and VR are under "Other 3D screens".
 Other glasses, or glasses that look washed out or doubled: "+ Calibrate new glasses" on a card
-runs a two-minute test on the screen you watch on and saves the result for your pair. You judge
-it by eye; red-green glasses block blue, so with them expect a clean picture, not full colour.
+runs a two-minute test on the screen you watch on: pick your lens colours, make the 3D picture
+as bright as the original next to it, then set the depth on a short film scene. It saves the
+result for your pair. You judge it by eye; red-green glasses block blue, so with them expect a
+clean picture, not full colour. The film scene is from Tears of Steel,
+(CC) Blender Foundation | mango.blender.org, CC BY 3.0 (see NOTICE).
 Finished files go to Videos\Pop 3D (Movies on a Mac).
 Tuned settings and the sample frames are saved per video: reload the page, restart Pop 3D
 or add the same video again later and they come back.

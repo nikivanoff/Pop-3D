@@ -93,16 +93,19 @@ try {
         await click(`.field button[data-k="${taps[i]}"]`); await sleep(220);
       }
     }
-    await shot("ghost"); await slide("ghL", 0.06); await slide("ghR", 0.03); await click("#next");
-    await sleep(300); await shot("pick");
-    await click('.cands button[data-i="1"]'); await click('.cands button[data-i="0"]'); await click("#next");
+    await sleep(1200); await shot("match"); await slide("br", 0.4); await slide("bal", 0.2);
+    await click("#ghostb"); await slide("ghL", 0.06); await slide("ghR", 0.03); await shot("ghost"); await click("#gdone");
+    await click("#next"); await sleep(3500);
+    const fps = await run(`return document.getElementById("fps")?document.getElementById("fps").textContent:"(no clip)"`);
+    await slide("ds", 2.6); await shot("depth"); console.log(`      ${name}: film clip plays at ${fps} in this headless browser`);
+    await click("#next");
     await run(`const e=document.getElementById("pname");e.value="Red/green test (${name})";e.dispatchEvent(new Event("input"))`);
     await shot("name");
     await click("#psave"); await sleep(500); await shot("done");
     const res = await run(`const d=S.done;const back=P3G.decode(d.code);return {saved:!!d.id,id:d.id,err:d.err,app:S.app,
-      same:JSON.stringify(back.ML)==JSON.stringify(d.p.ML)&&JSON.stringify(back.MR)==JSON.stringify(d.p.MR),ML:d.p.ML,MR:d.p.MR}`);
+      same:JSON.stringify(back)==JSON.stringify(d.p),bright:d.p.bright,depth:d.p.depth}`);
     console.log(`      ${name}: ${res.app ? (res.saved ? "saved in Pop 3D as " + res.id : "NOT saved: " + res.err) : "standalone, code only"}; ` +
-      `share code reads back with ${res.same ? "identical" : "DIFFERENT"} matrices`);
+      `share code reads back ${res.same ? "identical" : "DIFFERENT"}; bright ${res.bright}, depth ${JSON.stringify(res.depth)}`);
     if (!res.same || (res.app && !res.saved)) problems++;
     if (res.id) made.push(res.id);
   }

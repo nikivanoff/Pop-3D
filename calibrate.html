@@ -47,9 +47,13 @@ nav{flex:none;display:flex;gap:.6rem;align-items:center;flex-wrap:wrap}nav .sp{f
 .slide input{flex:1;accent-color:var(--gold);height:2.6rem;min-width:0}
 .slide span{color:var(--muted);font-size:.8rem;max-width:7rem}.slide span:first-child{flex:0 0 6.5rem}.slide span:last-child{text-align:right}.slide span:empty{display:none}
 .slide button{min-width:3rem;padding:.4rem}
-.cands{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.5rem}
-.cands button{flex-direction:column;gap:.1rem;padding:.5rem}.cands button small{color:var(--muted);font-weight:400;font-size:.75rem}
-.cands button.on{border-color:var(--gold);background:var(--gold);color:#16130f}.cands button.on small{color:#4a3f10}
+@media (max-width:40rem){.slide.two{flex-wrap:wrap;row-gap:.2rem}.slide.two span{order:-1;flex:0 0 calc(50% - .3rem)!important;max-width:none}}
+.pair{flex:1;min-height:9rem;display:grid;grid-template-columns:1fr 1fr;gap:.6rem}
+@media (orientation:portrait){.pair{grid-template-columns:1fr;grid-template-rows:1fr 1fr}}
+.pair figure{margin:0;display:flex;flex-direction:column;gap:.3rem;min-height:0}
+.pair figcaption{font-size:.85rem;color:var(--muted)}.pair figcaption b{color:var(--ink)}
+.pair .stage{min-height:4rem}
+.stage .over{position:absolute;left:.6rem;bottom:.5rem;font-size:.75rem;color:#fff;background:rgba(0,0,0,.55);padding:.15rem .5rem;border-radius:.4rem}
 label.f{display:block;color:var(--muted);font-size:.9rem}
 input[type=text],textarea{display:block;width:100%;margin-top:.3rem;padding:.7rem .8rem;border-radius:.6rem;border:1px solid var(--line);background:#0a0908;color:var(--ink);font:inherit}
 textarea{font-family:ui-monospace,Consolas,monospace;font-size:.8rem;min-height:5.5rem;word-break:break-all;resize:vertical}
@@ -118,7 +122,8 @@ const P3G=(()=>{
     const name=String(p.name||"").replace(/[\x00-\x1f\x7f<>]/g," ").replace(/\s+/g," ").trim().slice(0,60);if(!name)bad();
     const lz=p.lens||{}, out={v:1,name,lens:{L:LENSES.includes(lz.L)?lz.L:"other",R:LENSES.includes(lz.R)?lz.R:"other"}};
     if(p.t)out.t={L:vec(p.t.L,3,0,1),R:vec(p.t.R,3,0,1)};
-    out.ghost=vec(p.ghost||[0,0],2,0,1);out.balance=vec([p.balance||0],1,-1,1)[0];
+    out.ghost=vec(p.ghost||[0,0],2,0,1);out.balance=vec([p.balance||0],1,-1,1)[0];out.bright=vec([p.bright||0],1,0,1)[0];
+    if(p.depth!=null){const d=p.depth||{};out.depth={strength:vec([d.strength],1,0.2,6)[0],pop:vec([d.pop],1,0,1)[0]}}
     if(p.ML||p.MR){out.ML=mat(p.ML);out.MR=mat(p.MR)}
     else if(out.t){const M=solve(out.t.L,out.t.R,out.ghost,out.balance);out.ML=mat(M[0]);out.MR=mat(M[1])}
     else bad();
@@ -140,15 +145,87 @@ const P3G=(()=>{
 if(typeof module!="undefined")module.exports=P3G;
 </script>
 
+<script id="stereo">
+/* The stereo renderer, shared: Pop 3D's main page (the tuner) gets a copy of this script and of the solver above
+   when it is served (see stereo_scripts in pop3d.py), so there is one copy to keep in step with convert3d.py.
+   It mirrors convert3d: square max-filter edge dilation, disparity = strength% x W x (depth - pop), z-ordered forward
+   splat at 2x horizontal supersampling, hole fill by backward warp of the eroded disparity, matrices in linear light.
+   A profile's "bright" lifts what reaches the eyes: out = clamp(M.x)^(1/(1+bright)) before sRGB, as pop3d_run.py does. */
+const COLOR_MATS={"red-cyan":[P3G.BUILTIN["red-cyan"].ML,P3G.BUILTIN["red-cyan"].MR],"green-magenta":[P3G.BUILTIN["green-magenta"].ML,P3G.BUILTIN["green-magenta"].MR]};
+const LIN=new Float32Array(4097);for(let i=0;i<=4096;i++){const x=i/4096;LIN[i]=x<=0.04045?x/12.92:Math.pow((x+0.055)/1.055,2.4)}
+const lin=v=>LIN[(v<0?0:v>1?1:v)*4096|0];
+const OUT_TABLES={};
+function outTable(bright){ // linear light (0..1, 4096 steps) -> sRGB byte, with the brightness lift
+  const q=1/(1+(bright||0)),k=q.toFixed(4);if(OUT_TABLES[k])return OUT_TABLES[k];
+  const t=new Uint8ClampedArray(4097);for(let i=0;i<=4096;i++){const x=Math.pow(i/4096,q);t[i]=Math.round(255*(x<=0.0031308?x*12.92:1.055*Math.pow(x,1/2.4)-0.055))}
+  return OUT_TABLES[k]=t}
+const SRGB=outTable(0), srgb=v=>SRGB[(v<0?0:v>1?1:v)*4096|0];
+function mixInto(o,N,L,R,M,bright,planar){ // anaglyph of two pictures into RGBA bytes o; L,R planar floats 0..1 (planar) or RGBA bytes
+  const [A,B]=M,T=outTable(bright),q=v=>T[(v<0?0:v>1?1:v)*4096|0];
+  for(let i=0;i<N;i++){let l0,l1,l2,r0,r1,r2;
+    if(planar){l0=lin(L[i]);l1=lin(L[N+i]);l2=lin(L[2*N+i]);r0=lin(R[i]);r1=lin(R[N+i]);r2=lin(R[2*N+i])}
+    else{const j=4*i;l0=LIN[L[j]*16.0627|0];l1=LIN[L[j+1]*16.0627|0];l2=LIN[L[j+2]*16.0627|0];r0=LIN[R[j]*16.0627|0];r1=LIN[R[j+1]*16.0627|0];r2=LIN[R[j+2]*16.0627|0]}
+    o[4*i]=q(A[0][0]*l0+A[0][1]*l1+A[0][2]*l2+B[0][0]*r0+B[0][1]*r1+B[0][2]*r2);
+    o[4*i+1]=q(A[1][0]*l0+A[1][1]*l1+A[1][2]*l2+B[1][0]*r0+B[1][1]*r1+B[1][2]*r2);
+    o[4*i+2]=q(A[2][0]*l0+A[2][1]*l1+A[2][2]*l2+B[2][0]*r0+B[2][1]*r1+B[2][2]*r2);o[4*i+3]=255}
+}
+function maxFilter(src,W,H,r){ if(r<=0)return src; const tmp=new Float32Array(W*H), out=new Float32Array(W*H);
+  for(let y=0;y<H;y++){const o=y*W;for(let x=0;x<W;x++){let m=0;const a=Math.max(0,x-r),b=Math.min(W-1,x+r);for(let k=a;k<=b;k++){const v=src[o+k];if(v>m)m=v}tmp[o+x]=m}}
+  for(let x=0;x<W;x++){for(let y=0;y<H;y++){let m=0;const a=Math.max(0,y-r),b=Math.min(H-1,y+r);for(let k=a;k<=b;k++){const v=tmp[k*W+x];if(v>m)m=v}out[y*W+x]=m}}
+  return out}
+function eyeView(S,disp,bg,sign,out){ // out: Float32Array 3*W*H (planar)
+  const {W,H,r,g,b}=S, W2=W*2, N=W*H;
+  const zb=new Float32Array(W2), cr=new Float32Array(W2), cg=new Float32Array(W2), cb=new Float32Array(W2);
+  for(let y=0;y<H;y++){const o=y*W;
+    zb.fill(-1e9);
+    for(let x2=0;x2<W2;x2++){ // bilinear upsample (align_corners=False) of colour and disparity
+      let sx=(x2+0.5)/2-0.5; if(sx<0)sx=0; let x0=sx|0; if(x0>W-1)x0=W-1; const x1=x0<W-1?x0+1:x0, f=sx-x0;
+      const i0=o+x0,i1=o+x1, d=disp[i0]+(disp[i1]-disp[i0])*f;
+      const tx=Math.round(x2+sign*d); if(tx<0||tx>=W2)continue;
+      if(d>=zb[tx]-1e-4){ if(d>zb[tx])zb[tx]=d;
+        cr[tx]=r[i0]+(r[i1]-r[i0])*f; cg[tx]=g[i0]+(g[i1]-g[i0])*f; cb[tx]=b[i0]+(b[i1]-b[i0])*f; }
+    }
+    for(let x=0;x<W;x++){const a=2*x,c=a+1, ha=zb[a]<=-1e8, hc=zb[c]<=-1e8, holes=(ha+hc)/2;
+      let R=((ha?0:cr[a])+(hc?0:cr[c]))/2, G=((ha?0:cg[a])+(hc?0:cg[c]))/2, B=((ha?0:cb[a])+(hc?0:cb[c]))/2;
+      if(holes>0){ // fill from the background side with a backward warp
+        let px=x-sign*bg[o+x]*(W-1)/(2*W); if(px<0)px=0; if(px>W-1)px=W-1; const p0=px|0, p1=p0<W-1?p0+1:p0, f=px-p0, j0=o+p0, j1=o+p1;
+        const fr=r[j0]+(r[j1]-r[j0])*f, fg=g[j0]+(g[j1]-g[j0])*f, fb=b[j0]+(b[j1]-b[j0])*f;
+        if(holes>0.99){R=fr;G=fg;B=fb}else{R+=fr*holes;G+=fg*holes;B+=fb*holes}
+      }
+      const i=o+x; out[i]=R; out[N+i]=G; out[2*N+i]=B;
+    }
+  }
+}
+function stereoViews(S,p){ // the left-eye and right-eye pictures, each a Float32Array 3*W*H (planar)
+  const {W,H}=S, N=W*H;
+  const edge=Math.round(p.edge*W/S.srcW);
+  const d=maxFilter(S.depth,W,H,edge);
+  const maxd=p.strength/100*W, disp=new Float32Array(N), bg=new Float32Array(N);
+  for(let i=0;i<N;i++)disp[i]=maxd*(d[i]-p.pop);
+  const bk=Math.max(3,(maxd|0)|1)>>1; // horizontal min filter = eroded disparity for hole fill
+  for(let y=0;y<H;y++){const o=y*W;for(let x=0;x<W;x++){let m=1e9;const a=Math.max(0,x-bk),b=Math.min(W-1,x+bk);for(let k=a;k<=b;k++){const v=disp[o+k];if(v<m)m=v}bg[o+x]=m}}
+  let L=new Float32Array(3*N), R=new Float32Array(3*N);
+  eyeView(S,disp,bg,+1,L); eyeView(S,disp,bg,-1,R);
+  if(p.swap)[L,R]=[R,L];
+  return [L,R];
+}
+function renderStereo(S,p,img){ // p.mats = [ML,MR] of a glasses profile, or p.colors = a built-in pair; p.bright = lift
+  const [L,R]=stereoViews(S,p);
+  mixInto(img.data,S.W*S.H,L,R,p.mats||COLOR_MATS[p.colors||"red-cyan"],p.bright||0,true);
+}
+</script>
+
 <script>
 const $=s=>document.querySelector(s), esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const LENS_CSS={red:"#e0241b",green:"#1fb53a",magenta:"#d42bd0",cyan:"#19c9e6",blue:"#2440e0",amber:"#e0a11a",other:"linear-gradient(135deg,#777,#bbb)"};
 const EYE={L:"LEFT",R:"RIGHT"}, OTHER={L:"R",R:"L"}, COLS=["red","green","blue"], COL_CSS=["#f00","#0f0","#00f"];
 const GREY=[0,14,28,50,82,124,178,255];   // the 8 grey steps (sRGB): each about 2.5 times the light of the one before
 const toLin=c=>{const x=c/255;return x<=0.04045?x/12.92:Math.pow((x+0.055)/1.055,2.4)};
+const DEPTH0={strength:2,pop:0.3};
 const q=new URLSearchParams(location.search);
-const S={i:0,lens:{L:null,R:null},g:{L:[null,null,null],R:[null,null,null]},measure:false,ghost:[0,0],seeded:false,
-  pick:0,name:"",screen:"",app:false,saved:[],file:q.get("file")||"",frames:null,done:null,imp:null,msg:""};
+const S={i:0,lens:{L:null,R:null},g:{L:[null,null,null],R:[null,null,null]},measure:false,seeded:false,
+  ghost:[0,0],balance:0,bright:0.3,depth:{...DEPTH0},
+  name:"",screen:"",app:false,saved:[],file:q.get("file")||"",done:null,imp:null,msg:"",shown:-1};
 
 /* ---------- what was measured ---------- */
 function measured(e){return S.g[e].every(v=>v!=null)}
@@ -159,32 +236,26 @@ function tOf(e){ // a lens's transmission: from the grey matches, or typical val
   return m>0?P3G.r3v(raw.map(v=>v/m)):seed.slice();
 }
 const tvals=()=>({L:tOf("L"),R:tOf("R")});
-function mats(){const t=tvals();return P3G.solve(t.L,t.R,S.ghost,0)}
-function seedSliders(){if(S.seeded)return;S.seeded=true;const t=tvals(),s=P3G.suggest(t.L,t.R);
-  S.ghost=s.ghost.map(v=>Math.round(v*200)/200)}
+function mats(){const t=tvals();return P3G.solve(t.L,t.R,S.ghost,S.balance)}
+function seed(){if(S.seeded)return;S.seeded=true;const t=tvals(),s=P3G.suggest(t.L,t.R); // starting points, from the lens colours
+  S.ghost=s.ghost.map(v=>Math.round(v*200)/200);S.balance=Math.round(s.balance*100)/100}
 const noBlue=()=>["L","R"].every(e=>["red","green","amber"].includes(S.lens[e]));
 const lensName=()=>`${S.lens.L||"other"}/${S.lens.R||"other"}`;
+const cap=s=>s.charAt(0).toUpperCase()+s.slice(1);
 
-/* ---------- drawing: left and right pictures -> one anaglyph picture ---------- */
+/* ---------- pictures ---------- */
 const CW=960,CHT=540;
-const LIN=new Float32Array(256);for(let i=0;i<256;i++)LIN[i]=toLin(i);
-const SRGB=new Uint8ClampedArray(4097);for(let i=0;i<=4096;i++){const x=i/4096;SRGB[i]=Math.round(255*(x<=0.0031308?x*12.92:1.055*Math.pow(x,1/2.4)-0.055))}
-const enc=v=>SRGB[(v<0?0:v>1?1:v)*4096|0];
-function blank(){const c=document.createElement("canvas");c.width=CW;c.height=CHT;return c}
-function pack(L,R,M,cv){ // L, R: canvases of the same size; M: [ML, MR]
+function blank(w,h){const c=document.createElement("canvas");c.width=w||CW;c.height=h||CHT;return c}
+function pack(L,R,cv){ // two canvases of the same size -> one anaglyph canvas, with the current settings
   const W=L.width,H=L.height,a=L.getContext("2d").getImageData(0,0,W,H).data,b=R.getContext("2d").getImageData(0,0,W,H).data;
-  cv.width=W;cv.height=H;const ctx=cv.getContext("2d"),img=ctx.createImageData(W,H),o=img.data,[A,B]=M;
-  for(let i=0;i<W*H*4;i+=4){const l0=LIN[a[i]],l1=LIN[a[i+1]],l2=LIN[a[i+2]],r0=LIN[b[i]],r1=LIN[b[i+1]],r2=LIN[b[i+2]];
-    o[i]=enc(A[0][0]*l0+A[0][1]*l1+A[0][2]*l2+B[0][0]*r0+B[0][1]*r1+B[0][2]*r2);
-    o[i+1]=enc(A[1][0]*l0+A[1][1]*l1+A[1][2]*l2+B[1][0]*r0+B[1][1]*r1+B[1][2]*r2);
-    o[i+2]=enc(A[2][0]*l0+A[2][1]*l1+A[2][2]*l2+B[2][0]*r0+B[2][1]*r1+B[2][2]*r2);o[i+3]=255}
-  ctx.putImageData(img,0,0);
-}
+  cv.width=W;cv.height=H;const ctx=cv.getContext("2d"),img=ctx.createImageData(W,H);
+  mixInto(img.data,W*H,a,b,mats(),S.bright,false);ctx.putImageData(img,0,0)}
 function words(top,bottom){ // a grey card with a word in each half; "" leaves that half empty
   const c=blank(),x=c.getContext("2d");x.fillStyle="#7c7c7c";x.fillRect(0,0,CW,CHT);
   x.fillStyle="#fff";x.textAlign="center";x.textBaseline="middle";x.font="900 150px system-ui,Arial,sans-serif";
   if(top)x.fillText(top,CW/2,CHT*.28);if(bottom)x.fillText(bottom,CW/2,CHT*.74);return c}
-/* A made-up 3D scene, drawn once for each eye. d is depth in % of the width: below 0 is behind the screen. */
+/* A made-up 3D scene, drawn for one eye (+1 left, -1 right, 0 the plain picture): used only when the film clip
+   can't be loaded. d is depth in % of the width: below 0 is behind the screen. */
 function scene(eye){
   const c=blank(),x=c.getContext("2d"),W=CW,H=CHT,sh=d=>eye*d*W/200,hz=H*.56;
   let g=x.createLinearGradient(0,0,0,hz);g.addColorStop(0,"#2c5fb3");g.addColorStop(1,"#cfe3f5");x.fillStyle=g;x.fillRect(0,0,W,hz);
@@ -198,35 +269,55 @@ function scene(eye){
     const gr=x.createRadialGradient(px-r*.35,cy-r*.4,r*.1,px,cy,r);gr.addColorStop(0,"#fff");gr.addColorStop(.25,col);gr.addColorStop(1,"#111");x.fillStyle=gr;x.beginPath();x.arc(px,cy,r,0,7);x.fill()};
   ball(W*.16,hz+40,30,-.3,"#d93a2b");ball(W*.36,hz+52,34,-.1,"#2faa46");ball(W*.57,hz+46,32,-.2,"#2f55d6");ball(W*.76,hz+60,36,0,"#e6c229");
   ball(W*.27,H*.80,56,.7,"#e8b89a");ball(W*.72,H*.83,62,.9,"#f2f2f2");ball(W*.49,H*.76,46,.5,"#8a8a8a");
-  x.font="900 92px system-ui,Arial,sans-serif";x.textAlign="center";x.textBaseline="middle";
-  x.fillStyle="rgba(0,0,0,.35)";x.fillText("POP 3D",W/2+sh(1.5)+4,H*.33+5);x.fillStyle="#fff";x.fillText("POP 3D",W/2+sh(1.5),H*.33);
   return c;
 }
-let SCENE=null;
-function loadScene(){ // the tuner hands over the frame it was showing (two pictures, one per eye); otherwise the made-up scene
-  if(SCENE)return Promise.resolve(SCENE);
-  const made=()=>(SCENE={L:scene(1),R:scene(-1),real:false});
+/* The film clip: a 10-second excerpt of Tears of Steel, (CC) Blender Foundation | mango.blender.org, CC BY 3.0.
+   One video holds the picture (top half) and its depth map from the converter (bottom half), so they can't drift apart. */
+const CLIP={ok:false,video:null,W:0,H:0,srcW:1920};
+async function loadClip(){
+  try{const r=await fetch(document.body.dataset.clip||"calibrate-clip.mp4");if(!r.ok)throw 0;const url=URL.createObjectURL(await r.blob());
+    const v=document.createElement("video");v.muted=true;v.loop=true;v.playsInline=true;v.preload="auto";v.src=url;
+    await new Promise((res,rej)=>{v.onloadeddata=res;v.onerror=rej;setTimeout(rej,15000)});
+    CLIP.video=v;CLIP.W=v.videoWidth;CLIP.H=v.videoHeight/2;CLIP.ok=true}catch(e){CLIP.ok=false}
+}
+const grab={c:null,x:null};
+function clipFrame(){ // the video's current frame as the renderer's input {W,H,srcW,r,g,b,depth,orig}
+  const {W,H}=CLIP;if(!grab.c){grab.c=blank(W,2*H);grab.x=grab.c.getContext("2d",{willReadFrequently:true})}
+  grab.x.drawImage(CLIP.video,0,0,W,2*H);const a=grab.x.getImageData(0,0,W,2*H).data,N=W*H;
+  const F={W,H,srcW:CLIP.srcW,r:new Float32Array(N),g:new Float32Array(N),b:new Float32Array(N),depth:new Float32Array(N),orig:new ImageData(new Uint8ClampedArray(a.subarray(0,4*N)),W,H)};
+  for(let i=0;i<N;i++){F.r[i]=a[4*i]/255;F.g[i]=a[4*i+1]/255;F.b[i]=a[4*i+2]/255;F.depth[i]=a[4*(N+i)]/255}
+  return F}
+function seekClip(t){const v=CLIP.video;return new Promise(res=>{if(Math.abs(v.currentTime-t)<.02)return res();v.onseeked=()=>{v.onseeked=null;res()};v.currentTime=t})}
+/* The still for "Match the picture": the frame the tuner handed over (the person's own video), else the clip at 5 s,
+   else the made-up scene. Kept as the plain picture plus the two eye views. */
+let STILL=null;
+async function loadStill(){
+  if(STILL)return STILL;
+  const toCanvas=src=>new Promise((res,rej)=>{const im=new Image();im.onload=()=>{const c=blank(im.width,im.height);c.getContext("2d").drawImage(im,0,0);res(c)};im.onerror=rej;im.src=src});
   let f=null;try{f=JSON.parse(sessionStorage.getItem("pop3d.calib")||"null")}catch(e){}
-  if(!f||!f.L||!f.R)return Promise.resolve(made());
-  const one=src=>new Promise((res,rej)=>{const im=new Image();im.onload=()=>{const c=document.createElement("canvas");c.width=im.width;c.height=im.height;c.getContext("2d").drawImage(im,0,0);res(c)};im.onerror=rej;im.src=src});
-  return Promise.all([one(f.L),one(f.R)]).then(([L,R])=>(SCENE={L,R,real:true})).catch(made);
+  if(f&&f.O&&f.L&&f.R){try{const [O,L,R]=await Promise.all([toCanvas(f.O),toCanvas(f.L),toCanvas(f.R)]);return STILL={O,L,R,own:true}}catch(e){}}
+  if(CLIP.ok){CLIP.video.pause();await seekClip(5);const F=clipFrame(),[L,R]=stereoViews(F,{...DEPTH0,edge:2,swap:false});
+    const fromPlanar=V=>{const c=blank(F.W,F.H),x=c.getContext("2d"),im=x.createImageData(F.W,F.H),o=im.data,N=F.W*F.H;
+      for(let i=0;i<N;i++){o[4*i]=V[i]*255+.5;o[4*i+1]=V[N+i]*255+.5;o[4*i+2]=V[2*N+i]*255+.5;o[4*i+3]=255}x.putImageData(im,0,0);return c};
+    const O=blank(F.W,F.H);O.getContext("2d").putImageData(F.orig,0,0);return STILL={O,L:fromPlanar(L),R:fromPlanar(R),own:false}}
+  return STILL={O:scene(0),L:scene(1),R:scene(-1),own:false};
 }
 
 /* ---------- the screens ---------- */
 const STEPS=[]; // {id, n (step number shown), title, draw(main), ok(), skip()}
 const step=(id,n,title,draw,ok,skip)=>STEPS.push({id,n,title,draw,ok,skip});  // skip(): leave this screen out
-const cap=s=>s.charAt(0).toUpperCase()+s.slice(1);
-function slider(id,min,max,stepv,val,left,right){return `<div class="slide"><span>${left}</span><button data-for="${id}" data-nudge="-1" aria-label="A little less">−</button>
+function slider(id,min,max,stepv,val,left,right){return `<div class="slide${right?" two":""}"><span>${left}</span><button data-for="${id}" data-nudge="-1" aria-label="A little less">−</button>
   <input type="range" id="${id}" min="${min}" max="${max}" step="${stepv}" value="${val}" aria-label="${esc(left)} to ${esc(right)}"><button data-for="${id}" data-nudge="1" aria-label="A little more">+</button><span>${right}</span></div>`}
 function wire(id,set,redraw){const el=$("#"+id);el.oninput=()=>{set(+el.value);redraw()};
   document.querySelectorAll(`[data-for="${id}"]`).forEach(b=>b.onclick=()=>{el.value=+el.value+(+b.dataset.nudge)*(+el.step);el.oninput()})}
+const STEP_COUNT=()=>CLIP.ok?4:3;
 
 step("where",0,"Glasses calibration",m=>{
   m.innerHTML=`<h1>Tune Pop 3D to your glasses and this screen</h1>
   <p><b>Open this on the screen you'll watch on, or cast it there.</b> Calibrating on a different screen still works, it's just tuned for that screen.</p>
   <ul><li>Any two-colour 3D glasses: red-cyan, green-magenta, red-green, amber-blue, or an odd pair.</li>
   <li>Set the screen the way you watch films and sit where you usually sit.</li>
-  <li>Four quick steps, about two minutes, glasses on.</li></ul>
+  <li>Three short steps with a film scene, a couple of minutes, glasses at hand.</li></ul>
   <nav><button class="go" id="start">Start</button><button id="full2">Full screen</button><button id="paste">I have a glasses code</button></nav>
   <div id="savedbox"></div>`;
   $("#start").onclick=()=>go(1);$("#paste").onclick=()=>goto("import");
@@ -251,40 +342,59 @@ for(const e of ["L","R"])for(let c=0;c<3;c++)step("m"+e+c,1,"Lens check",m=>{
   m.querySelectorAll(".field button").forEach(b=>b.onclick=()=>{S.g[e][c]=+b.dataset.k;S.seeded=false;b.classList.add("on");setTimeout(()=>go(1),140)})},
   ()=>S.g[e][c]!=null,()=>!S.measure);
 
-step("ghost",2,"Ghosting",m=>{
-  seedSliders();
+step("match",2,"Match the picture",m=>{
+  seed();
+  m.innerHTML=`<h1>Make the 3D picture look as bright as the original</h1>
+  <p><b>Glasses off:</b> look at the original. <b>Glasses on:</b> look at the 3D one and move <b>Brightness</b> until it feels about as bright. Then wink each eye and move <b>Balance</b> toward the eye that sees it darker, until both feel even.</p>
+  <div class="pair"><figure><figcaption><b>Original</b> · glasses off</figcaption><div class="stage"><canvas id="cvo"></canvas></div></figure>
+  <figure><figcaption><b>3D</b> · glasses on</figcaption><div class="stage"><canvas id="cv"></canvas></div></figure></div>
+  ${slider("br",0,1,0.02,S.bright,"Brightness","")}
+  ${slider("bal",-0.9,0.9,0.02,-S.balance,"Left eye darker","Right eye darker")}
+  <nav><button class="link" id="ghostb">Seeing double edges? Fix it here</button></nav>`;
+  let ok=false;const draw=()=>{if(ok)pack(STILL.L,STILL.R,$("#cv"))};
+  wire("br",v=>S.bright=v,draw);wire("bal",v=>S.balance=-v,draw);
+  $("#ghostb").onclick=()=>goto("ghost");
+  loadStill().then(st=>{const o=$("#cvo");if(!o)return;o.width=st.O.width;o.height=st.O.height;o.getContext("2d").drawImage(st.O,0,0);ok=true;draw()})},
+  null);
+
+step("ghost",2,"Double edges",m=>{
+  seed();
   m.innerHTML=`<h1>Make the wrong word disappear, one eye at a time</h1>
   <p><b>Close your right eye</b> and move the top slider until RIGHT fades away. Then <b>close your left eye</b> and move the bottom one until LEFT fades. Stop where it's least visible; too far turns it into a dark shadow.</p>
   <div class="stage"><canvas id="cv"></canvas></div>
   ${slider("ghL",0,0.5,0.005,S.ghost[0],"Right eye closed","")}
-  ${slider("ghR",0,0.5,0.005,S.ghost[1],"Left eye closed","")}`;
-  const L=words("LEFT",""),R=words("","RIGHT"),draw=()=>pack(L,R,mats(),$("#cv"));
-  wire("ghL",v=>S.ghost[0]=v,draw);wire("ghR",v=>S.ghost[1]=v,draw);draw()});
+  ${slider("ghR",0,0.5,0.005,S.ghost[1],"Left eye closed","")}
+  <nav><span class="sp"></span><button class="go" id="gdone">Done</button></nav>`;
+  const L=words("LEFT",""),R=words("","RIGHT"),draw=()=>pack(L,R,$("#cv"));
+  wire("ghL",v=>S.ghost[0]=v,draw);wire("ghR",v=>S.ghost[1]=v,draw);draw();$("#gdone").onclick=()=>goto("match")},
+  null,()=>true);
 
-let CANDS=[];
-function candidates(){ // the same ghost settings with more or less evening-out of the two eyes' brightness, plus the nearest built-in
-  const t=tvals(),out=[],same=(a,b)=>JSON.stringify(a)==JSON.stringify(b);
-  const add=(label,sub,ghost,balance,M)=>{M=[P3G.r3m(M[0]),P3G.r3m(M[1])];if(!out.some(o=>same(o.M,M)))out.push({label,sub,ghost,balance,M})};
-  const b=Math.round(P3G.suggest(t.L,t.R).balance*100)/100;
-  add("Balanced","both eyes evened out",S.ghost,b,P3G.solve(t.L,t.R,S.ghost,b));
-  add("Brighter","half way",S.ghost,b/2,P3G.solve(t.L,t.R,S.ghost,b/2));
-  add("Brightest","no evening-out",S.ghost,0,P3G.solve(t.L,t.R,S.ghost,0));
-  const plain=P3G.solve(t.L,t.R),flat=M=>M[0].concat(M[1]).flat(),cos=(a,b)=>{let s=0,x=0,y=0;for(let i=0;i<a.length;i++){s+=a[i]*b[i];x+=a[i]*a[i];y+=b[i]*b[i]}return s/Math.sqrt(x*y||1)};
-  let best=null;for(const id in P3G.BUILTIN)for(const sw of [false,true]){const B=P3G.BUILTIN[id],M=sw?[B.MR,B.ML]:[B.ML,B.MR],c=cos(flat(plain),flat(M));if(!best||c>best.c)best={c,id,sw,M}}
-  add("Built-in "+best.id,best.sw?"standard, eyes swapped":"standard, not tuned",[0,0],0,best.M);
-  return out;
-}
-step("pick",3,"Pick the best",m=>{
-  CANDS=candidates();if(S.pick>=CANDS.length)S.pick=0;
-  m.innerHTML=`<h1>Both eyes open. Which looks best?</h1><p id="pickp">Look for clean edges with no double image, and a picture that feels comfortable to both eyes. Tap to switch.</p>
-  <div class="stage"><canvas id="cv"></canvas></div>
-  <div class="cands">${CANDS.map((c,i)=>`<button data-i="${i}" class="${i==S.pick?"on":""}"><span>${String.fromCharCode(65+i)} · ${esc(c.label)}</span><small>${esc(c.sub)}</small></button>`).join("")}</div>`;
-  const show=()=>loadScene().then(sc=>{if(!$("#cv"))return;pack(sc.L,sc.R,CANDS[S.pick].M,$("#cv"));
-    if(!sc.real)$("#pickp").textContent="A made-up test scene: the balls sit at different depths and POP 3D floats in front. Look for clean edges with no double image. Tap to switch."});
-  m.querySelectorAll(".cands button").forEach(b=>b.onclick=()=>{S.pick=+b.dataset.i;m.querySelectorAll(".cands button").forEach(x=>x.classList.toggle("on",x==b));show()});show()});
+let PLAY=null;  // the depth step's playback loop
+function stopPlay(){if(PLAY){PLAY.stop=true;PLAY=null}if(CLIP.video)CLIP.video.pause()}
+step("depth",3,"Depth",m=>{
+  m.innerHTML=`<h1>Glasses on. How much 3D feels right?</h1>
+  <p>A short film scene in 3D. Raise <b>3D strength</b> until the depth feels good; if your eyes strain or you see double, go lower. <b>Pop-out</b> brings things in front of the screen.</p>
+  <div class="stage"><canvas id="cv"></canvas><span class="over" id="fps"></span></div>
+  ${slider("ds",0.5,5,0.1,S.depth.strength,"3D strength","")}
+  ${slider("dp",0,0.8,0.05,S.depth.pop,"Pop-out","")}
+  <nav><button id="pp">Pause</button><button class="link" id="dreset">Back to the usual 3D</button></nav>
+  <p style="font-size:.8rem">Scene: Tears of Steel, (CC) Blender Foundation | mango.blender.org, CC BY 3.0. Depth by the 3D converter Pop 3D uses.</p>`;
+  const cv=$("#cv"),ctx=cv.getContext("2d"),v=CLIP.video,P={stop:false};stopPlay();PLAY=P;
+  let last=null,img=null,frames=0,t0=performance.now();
+  const paint=F=>{if(!img||img.width!=F.W){cv.width=F.W;cv.height=F.H;img=ctx.createImageData(F.W,F.H)}
+    renderStereo(F,{strength:S.depth.strength,pop:S.depth.pop,edge:2,swap:false,mats:mats(),bright:S.bright},img);ctx.putImageData(img,0,0)};
+  const tick=()=>{if(P.stop||!document.body.contains(cv))return;
+    if(!v.paused||!last){last=clipFrame();paint(last);frames++;const dt=performance.now()-t0;if(dt>1000){$("#fps").textContent=Math.round(frames*1000/dt)+" fps";frames=0;t0=performance.now()}}
+    v.requestVideoFrameCallback?v.requestVideoFrameCallback(tick):requestAnimationFrame(tick)};
+  wire("ds",x=>S.depth.strength=x,()=>{if(v.paused&&last)paint(last)});wire("dp",x=>S.depth.pop=x,()=>{if(v.paused&&last)paint(last)});
+  $("#pp").onclick=()=>{if(v.paused){v.play();$("#pp").textContent="Pause"}else{v.pause();$("#pp").textContent="Play"}};
+  $("#dreset").onclick=()=>{S.depth={...DEPTH0};$("#ds").value=S.depth.strength;$("#dp").value=S.depth.pop;if(last)paint(last)};
+  v.play().catch(()=>{$("#pp").textContent="Play"});tick()},
+  null,()=>!CLIP.ok);
 
-function profile(){const c=CANDS[S.pick]||candidates()[0],t=tvals();
-  return P3G.clean({v:1,name:S.name,lens:{L:S.lens.L||"other",R:S.lens.R||"other"},t:{L:t.L,R:t.R},ghost:c.ghost,balance:c.balance,ML:c.M[0],MR:c.M[1],screen:S.screen,created:new Date().toLocaleDateString("sv")})}
+function profile(){const t=tvals(),M=mats();
+  return P3G.clean({v:1,name:S.name,lens:{L:S.lens.L||"other",R:S.lens.R||"other"},t:{L:t.L,R:t.R},ghost:S.ghost,balance:S.balance,bright:S.bright,
+    depth:CLIP.ok?S.depth:undefined,ML:M[0],MR:M[1],screen:S.screen,created:new Date().toLocaleDateString("sv")})}
 step("save",4,"Name and save",m=>{
   if(!S.name)S.name=cap(lensName())+" glasses";
   m.innerHTML=`<h1>Name these glasses</h1><p>For example "Red/green on living-room TV".</p>
@@ -311,7 +421,7 @@ function wireShare(){const say=t=>{$("#copied").textContent=t;setTimeout(()=>{co
 const backHref=id=>"/"+(id&&S.file?"#glasses="+encodeURIComponent(id)+"&file="+encodeURIComponent(S.file):"");
 step("done",4,"Name and save",m=>{const d=S.done;if(!d)return goto("where");
   m.innerHTML=`<h1>${d.id?"Saved: "+esc(d.p.name):S.app?"Not saved":"Your glasses code"}</h1>
-  ${d.id?`<p>These glasses are now in the "Watch it with" list on every video${S.file?", and chosen for the video you came from":""}. Render a short preview and judge it on the real screen: the numbers here are only a starting point for your eyes.</p>`
+  ${d.id?`<p>These glasses are now in the "Watch it with" list on every video${S.file?", and chosen for the video you came from":""}, with your brightness and 3D settings. Render a short preview and judge it on the real screen.</p>`
     :S.app?`<p class="err">${esc(d.err)}</p><p>The code below still holds your calibration.</p>`
     :`<p>This page isn't connected to Pop 3D, so copy the code and paste it into Pop 3D on the computer that makes your videos.</p>`}
   ${shareBox(d.p,d.code)}
@@ -349,9 +459,10 @@ const at=id=>STEPS.findIndex(s=>s.id==id), LAST=at("save");
 function goto(id){S.i=at(id);render()}
 function go(d){let i=S.i+d;while(i>0&&i<LAST&&STEPS[i].skip&&STEPS[i].skip())i+=d;S.i=Math.max(0,Math.min(LAST,i));render()}
 function render(){
-  const s=STEPS[S.i],m=$("#main"),flow=S.i<=LAST&&S.i>0;
-  $("#where").textContent=s.n?`Step ${s.n} of 4 · ${s.title}`:s.title;
-  $("#prog i").style.width=(s.id=="done"?100:flow?100*s.n/5:0)+"%";
+  const s=STEPS[S.i],m=$("#main"),flow=S.i<=LAST&&S.i>0&&s.id!="ghost",n=!CLIP.ok&&s.n==4?3:s.n;
+  if(s.id!="depth")stopPlay();
+  $("#where").textContent=n?`Step ${n} of ${STEP_COUNT()} · ${s.title}`:s.title;
+  $("#prog i").style.width=(s.id=="done"?100:n?100*n/(STEP_COUNT()+1):0)+"%";
   $("#close").hidden=!S.app;
   s.draw(m);
   if(flow){ // Back under every step; Next unless the step moves on by itself (a tap) or has its own button
@@ -373,7 +484,7 @@ addEventListener("dragover",e=>e.preventDefault());addEventListener("drop",e=>e.
 $("#full").onclick=toggleFull;document.addEventListener("fullscreenchange",showFull);showFull();
 
 (async()=>{
-  await loadSaved();
+  await Promise.all([loadSaved(),loadClip()]);
   const h=location.hash.match(/^#profile=(.+)$/);
   if(h){try{S.imp=P3G.decode(h[1])}catch(e){S.msg=e.message}S.i=at("import")}
   render();

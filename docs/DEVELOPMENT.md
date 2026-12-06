@@ -20,14 +20,14 @@ Until v6 the project was called the "Make It 3D Drop Box" and its files were `ma
 
 | File | Role |
 |---|---|
-| `pop3d.py` | Server (stdlib only, `ThreadingHTTPServer` on 127.0.0.1:8765), job queue + worker thread, render planning, audio mux, tuning store, embedded single-page UI (`PAGE`, HTML+CSS+JS incl. the JS stereo renderer and tuner). |
+| `pop3d.py` | Server (stdlib only, `ThreadingHTTPServer` on 127.0.0.1:8765), job queue + worker thread, render planning, audio mux, tuning store, embedded single-page UI (`PAGE`, HTML+CSS+JS incl. the tuner; the JS stereo renderer is copied in from `calibrate.html` by `stereo_scripts()`). |
 | `pop3d_app.py` | The desktop app. Stage 1 (system Python, in the launcher's terminal) creates `app-env` with pywebview and re-launches itself with `--child` under `pythonw`, detached; stage 2 calls `pop3d.start()`, serves in a thread and shows the page in a pywebview window. Registers the `pop3d.APP` hooks (native file dialog, bring-to-front, quit, Start menu shortcut), adds dropped files by path, hides child console windows, confirms before closing during a render. Falls back to `pop3d.main()` (browser tab) if the window can't be set up. |
 | `pop3d_sample.py` | Runs in the make-it-3d venv. Decodes a short window before each sample time, runs convert3d's own depth pipeline (model loaded once), saves `<ms>.jpg` + `<ms>_depth.png`, finds the scene cut either side with ffmpeg `select='gt(scene,0.3)'` (±180 s), writes `samples.json`. Accumulates across calls; existing frames are skipped. |
-| `pop3d_run.py` | Runs convert3d.py with three runtime patches: (1) encoder gets `-an -sn`, no `-map 1:a?`, no `-shortest` → video-only output; (2) `--colors green-magenta` swaps in Dubois green/magenta matrices, or `--matrix-file <profile.json>` swaps in a glasses profile's; (3) on Apple GPUs (MPS), `grid_sample` with border padding becomes a clamped grid with zero padding (same result with `align_corners=True`), since MPS has no border padding. |
+| `pop3d_run.py` | Runs convert3d.py with three runtime patches: (1) encoder gets `-an -sn`, no `-map 1:a?`, no `-shortest` → video-only output; (2) `--colors green-magenta` swaps in Dubois green/magenta matrices, or `--matrix-file <profile.json>` swaps in a glasses profile's (and its brightness lift, by wrapping `to_srgb`); (3) on Apple GPUs (MPS), `grid_sample` with border padding becomes a clamped grid with zero padding (same result with `align_corners=True`), since MPS has no border padding. |
 | `pop3d_glasses.py` | Glasses profiles, stdlib only (the server and the converter's Python both import it): the calibration solver (`solve`, `suggest`), the two built-in profiles, `clean_profile`, the `profiles.json` store and the share code (`encode`/`decode`). |
-| `calibrate.html` | The glasses calibration page, served at `/calibrate`. One self-contained file: the same solver in JavaScript (`<script id="solver">`, kept in step with `pop3d_glasses.py`), the four steps, and import/export of share codes. Calibrating needs no API; it saves through `/api/profiles` only when that answers. |
+| `calibrate.html` | The glasses calibration page, served at `/calibrate`. One self-contained file: the same solver in JavaScript (`<script id="solver">`, kept in step with `pop3d_glasses.py`), the stereo renderer shared with the tuner (`<script id="stereo">`), the four steps, and import/export of share codes. Calibrating needs no API; it saves through `/api/profiles` only when that answers, and the depth step needs `/calibrate-clip.mp4`. |
 | `Pop 3D.bat` / `Pop 3D.command` | Windows / Mac launchers; they run `pop3d_app.py`. Dragging videos onto the .bat adds them without copying. |
-| `assets/` | `pop3d.svg` and the icon built from it by `dev/make_icon.mjs` (16 to 256 px in one `.ico`). |
+| `assets/` | `pop3d.svg` and the icon built from it by `dev/make_icon.mjs` (16 to 256 px in one `.ico`); `calibrate-clip.mp4`, the calibration's depth scene (10 s of *Tears of Steel*, CC BY 3.0, (CC) Blender Foundation \| mango.blender.org, with its depth video below; see NOTICE). |
 | `packaging/` | The Windows release: `build.ps1` (the whole build), `launcher.cs` (`Pop 3D.exe`), `pop3d.iss` (Inno Setup installer), `requirements.txt` (pinned window libraries). See "Windows release" below. |
 | `README.md` / `README.txt` | User guide (GitHub) / short plain-text version that travels with the files. |
 | `dev/` | `make_test_videos.sh`, `check_output.sh`, `parity_check.py`, `screenshots.mjs`, `make_icon.mjs`, `solver_test.py` (JS vs Python solver, share codes), `calibrate_shots.mjs` (walks the calibration flow at phone, 1080p and 4K sizes). |
@@ -84,7 +84,7 @@ removes the real install's right-click entry and its *Installed apps* record. Th
 
 **Server/API** (all local-only; requests with a non-localhost Host or Origin get 403):
 - `GET /` page · `GET /api/state` (includes `profiles`) · `GET /api/version`
-- `GET /calibrate` the calibration page · `GET /api/profiles` · `POST /api/profiles` (a profile, or `{"code": share code}`) · `POST /api/profiles/<id>/delete`
+- `GET /calibrate` the calibration page · `GET /calibrate-clip.mp4` its depth scene · `GET /api/profiles` · `POST /api/profiles` (a profile, or `{"code": share code}`) · `POST /api/profiles/<id>/delete`
 - `PUT /api/upload?name=` raw body upload → file + auto-queued sample job
 - `POST /api/add-path` add a local file by path (used when a second launch hands files over)
 - `POST /api/jobs` render job · `POST /api/jobs/<id>/cancel`
@@ -126,8 +126,9 @@ Dubois matrices in linear light. Frames are downscaled to 1280 wide (edge px sca
 Settings scope: "Whole video" vs "This scene only" (scene span from `samples.json`). Swap eyes is global.
 The glasses list (every profile) sets the card's choice: `glasses` and `glasses_gm` for the built-ins,
 `glasses:<id>` for a saved profile (sent to the server as `preset: "glasses", profile: id`). The renderer takes the
-profile's `ML`/`MR` directly. "Calibrate new glasses" puts the current frame's two eye views in `sessionStorage`
-(`pop3d.calib`) so the calibration page's last step shows the user's own video; when it saves it links back with
+profile's `ML`/`MR` and `bright` directly, and a profile's `depth` fills strength/pop where a video has no saved tuning.
+"Calibrate new glasses" puts the current frame and its two eye views in `sessionStorage`
+(`pop3d.calib`, `{O,L,R}` JPEG data URLs) so the calibration page's match step shows the user's own video; when it saves it links back with
 `#glasses=<id>&file=<fid>` and that card switches to the new glasses. Tuning state lives in page memory (`TUNE`)
 and is saved to the server 400 ms after each change (`saveTune`), restored by `restoreTuning` on load.
 
@@ -138,16 +139,23 @@ reload, a restart and re-adding the same video. A file with saved frames is not 
 **Glasses calibration** (`calibrate.html`, maths in `pop3d_glasses.py`). Four steps: (1) lens colour for both eyes on one
 screen, with an optional lens check: per eye, the grey step (of 8, each ~2.5× the light of the last) matching a pure R, G and
 B patch, giving relative transmissions t = (lin(grey) / luma weight of that colour) normalised to the brightest; without it,
-typical values for the chosen colours; (2) two ghost sliders on one screen (LEFT drawn only in the left picture, RIGHT only in
-the right), starting at `suggest()`'s prediction; (3) pick among balance = `suggest()`'s value, half of it and none, plus the
-nearest built-in (either eye order), on the tuner's frame or a procedural scene; (4) name and save. There is no balance slider:
-the first version had one and felt long, and brightness balance is easier to judge side by side on a picture than on a white card.
+typical values for the chosen colours; (2) match the picture: the original and its 3D version side by side (the tuner's
+frame, else a frame of the clip at 5 s, else a procedural scene), with a Brightness slider (`bright`) and a balance slider
+starting at `suggest()`'s value; ghost sliders (LEFT drawn only in the left picture, RIGHT only in the right, starting at
+`suggest()`'s prediction) are an optional side step behind "Seeing double edges?"; (3) depth: `assets/calibrate-clip.mp4`
+(served at `/calibrate-clip.mp4`, loaded as a blob) plays through the tuner's renderer with strength and pop-out sliders,
+saved as the profile's `depth`; skipped if the clip can't load; (4) name and save. This replaced an earlier "pick one of four
+versions" step, which users found hard to tell apart. Brightness: output = `clamp(M·x)^(1/(1+bright))` in linear light,
+before sRGB, in the page (`outTable`) and in `pop3d_run.py` (wraps convert3d's `to_srgb`, used only by its anaglyph pack).
+The renderer (`<script id="stereo">`) and solver (`<script id="solver">`) live only in `calibrate.html`; `pop3d.py`'s
+`stereo_scripts()` copies both into `PAGE` at `/*STEREO*/`, so the tuner and calibration share one implementation.
+The clip is 768×640: picture on top, its `--save-depth` video below (white = near), 240 frames at 24 fps, no audio.
 Solver: `C_eye = X·diag(t_eye)`, `P = (C_LᵀC_L + C_RᵀC_R + λI)⁻¹`, `ML = P·C_Lᵀ·X`, `MR = P·C_Rᵀ·X` (λ = 1e-3, raised ×4 while
 any entry exceeds 3, which happens only for lenses too alike to separate); each output row of [ML MR] scaled to sum to 1
 (Dubois's matrices nearly do) or zeroed if neither lens passes that colour; ghost cancel `MR -= kL·(ML·1)·yᵀ`,
 `ML -= kR·(MR·1)·yᵀ` (y = luminance row); balance b scales the brighter eye's matrix by 1−|b|. Values outside 0..1 are
-clipped by the existing pack step. Profiles store `t`, `ghost`, `balance` and the chosen `ML`/`MR` (3 dp); renders use
-`ML`/`MR` only. Share code = base64url of the compact profile JSON; a link `…/calibrate#profile=<code>` (or `/#profile=`)
+clipped by the existing pack step. Profiles store `t`, `ghost`, `balance`, `bright`, `depth` and `ML`/`MR` (3 dp); renders
+use `ML`/`MR` and `bright`. Share code = base64url of the compact profile JSON; a link `…/calibrate#profile=<code>` (or `/#profile=`)
 opens the import step. Idealised red-cyan lenses give matrices with cosine 0.99 to Dubois's; red/green lenses give near-zero
 blue rows, as they must. **Nothing here has been judged through real glasses.**
 
@@ -212,6 +220,12 @@ Glasses profiles (v10), same Windows machine, `dev/testvids/scenes.mkv` (Decembe
   72/72 frames, click in place, no matrix file left behind.
 - `dev/parity_check.py`, tuner vs convert3d on one sample frame: red-cyan 0.197/255, green-magenta 0.218/255, the test
   profile 0.186/255 mean abs diff, 0% of pixels off by more than 10.
+- After the match-and-depth flow (renderer moved into `calibrate.html`, brightness added): `build_job` plans still identical
+  to `main` for every built-in preset; parity red-cyan 0.190/255, green-magenta 0.228/255, a profile with brightness 0.4
+  0.245/255 (0.14% of pixels off by more than 10, in the darkest tones where the lift is steepest). The built-in render path
+  in `pop3d_run.py` is unchanged, so the frame comparison was not re-run on the GPU. The main page and tuner load with no
+  script errors; the tuner hands its frame to calibration and the match step shows it. The clip played at 12 fps in
+  headless Chrome; a normal browser with a GPU should do better, but that hasn't been measured.
 - `dev/solver_test.py`: JS and Python solvers agree to 3e-14 over 3,049 cases; share codes round-trip both ways.
 - `dev/calibrate_shots.mjs`: the whole flow at 390×844 (phone, with the optional lens check), 1920×1080 and 3840×2160, every step fits with no
   scrolling and no button under 38 px; saved into the app at each size. Also driven inside the pywebview window:
