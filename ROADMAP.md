@@ -66,7 +66,7 @@ shipping it inside the installer.
 | Item | Size | Notes |
 |---|---|---|
 | Templates | S | Save a tuning as a named template ("Cartoons", "Home video on the big TV", "Gentle for kids"), apply it to any video, share it as a small file. A few good ones built in. |
-| Glasses calibration wizard | built | `/calibrate`: lens colours, a lens check, ghost and brightness sliders, pick from a few versions; saved as a named profile with a share code. Not yet tried with real glasses (see Known gaps). |
+| Glasses calibration wizard | built | `/calibrate`, four steps: lens colours (with an optional lens check), two ghost sliders, pick from a few versions, name; saved as a named profile with a share code. Not yet tried with real glasses (see Known gaps). |
 | Calibration page on the web | S | `calibrate.html` needs no server to calibrate and ends with a code, so it could be hosted as a static page and opened on any TV browser or phone. |
 | Scene timeline | L | A strip of the whole video with cuts marked: drag scene edges, click to sample, see which scenes are tuned. |
 | Before / after and wiggle | S | Flip between 2D and 3D, or wobble the two eyes to judge depth without glasses. |

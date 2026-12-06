@@ -32,9 +32,9 @@ nav{flex:none;display:flex;gap:.6rem;align-items:center;flex-wrap:wrap}nav .sp{f
 .note{background:#2a2414;border:1px solid #5c4d17;border-radius:.7rem;padding:.6rem .8rem;color:#e9dcae;font-size:.9rem}
 .err{color:var(--bad)}.ok{color:var(--ok)}
 /* lens swatches */
-.sw{display:grid;grid-template-columns:repeat(auto-fit,minmax(7.2rem,1fr));gap:.6rem}
-.sw button{flex-direction:column;padding:.7rem .4rem;min-height:6rem}
-.sw i{width:3.2rem;height:2.2rem;border-radius:.6rem;border:1px solid rgba(255,255,255,.25);display:block}
+.sw{display:grid;grid-template-columns:repeat(auto-fit,minmax(4.6rem,1fr));gap:.45rem}
+.sw button{flex-direction:column;gap:.25rem;padding:.45rem .2rem;min-height:4.4rem;font-size:.85rem}
+.sw i{width:2.6rem;height:1.6rem;border-radius:.6rem;border:1px solid rgba(255,255,255,.25);display:block}
 .sw button.on{border-color:var(--gold);box-shadow:0 0 0 .12rem var(--gold) inset}
 /* the pattern area */
 .stage{flex:1;min-height:9rem;display:flex;align-items:center;justify-content:center;background:#000;border-radius:.7rem;overflow:hidden;position:relative}
@@ -45,7 +45,7 @@ nav{flex:none;display:flex;gap:.6rem;align-items:center;flex-wrap:wrap}nav .sp{f
 .field button.on{outline:.2rem solid var(--gold);outline-offset:.2rem}
 .slide{display:flex;align-items:center;gap:.6rem}
 .slide input{flex:1;accent-color:var(--gold);height:2.6rem;min-width:0}
-.slide span{color:var(--muted);font-size:.8rem;max-width:7rem}.slide span:last-child{text-align:right}
+.slide span{color:var(--muted);font-size:.8rem;max-width:7rem}.slide span:first-child{flex:0 0 6.5rem}.slide span:last-child{text-align:right}.slide span:empty{display:none}
 .slide button{min-width:3rem;padding:.4rem}
 .cands{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.5rem}
 .cands button{flex-direction:column;gap:.1rem;padding:.5rem}.cands button small{color:var(--muted);font-weight:400;font-size:.75rem}
@@ -147,21 +147,21 @@ const EYE={L:"LEFT",R:"RIGHT"}, OTHER={L:"R",R:"L"}, COLS=["red","green","blue"]
 const GREY=[0,14,28,50,82,124,178,255];   // the 8 grey steps (sRGB): each about 2.5 times the light of the one before
 const toLin=c=>{const x=c/255;return x<=0.04045?x/12.92:Math.pow((x+0.055)/1.055,2.4)};
 const q=new URLSearchParams(location.search);
-const S={i:0,lens:{L:null,R:null},g:{L:[null,null,null],R:[null,null,null]},skip:false,ghost:[0,0],balance:0,seeded:false,
+const S={i:0,lens:{L:null,R:null},g:{L:[null,null,null],R:[null,null,null]},measure:false,ghost:[0,0],seeded:false,
   pick:0,name:"",screen:"",app:false,saved:[],file:q.get("file")||"",frames:null,done:null,imp:null,msg:""};
 
 /* ---------- what was measured ---------- */
 function measured(e){return S.g[e].every(v=>v!=null)}
 function tOf(e){ // a lens's transmission: from the grey matches, or typical values for its colour
   const seed=P3G.LENS_T[S.lens[e]||"other"];
-  if(S.skip||!measured(e))return seed.slice();
+  if(!S.measure||!measured(e))return seed.slice();
   const raw=S.g[e].map((g,c)=>toLin(GREY[g])/P3G.LUMA[c]), m=Math.max(...raw);
   return m>0?P3G.r3v(raw.map(v=>v/m)):seed.slice();
 }
 const tvals=()=>({L:tOf("L"),R:tOf("R")});
-function mats(){const t=tvals();return P3G.solve(t.L,t.R,S.ghost,S.balance)}
+function mats(){const t=tvals();return P3G.solve(t.L,t.R,S.ghost,0)}
 function seedSliders(){if(S.seeded)return;S.seeded=true;const t=tvals(),s=P3G.suggest(t.L,t.R);
-  S.ghost=s.ghost.map(v=>Math.round(v*200)/200);S.balance=Math.round(s.balance*100)/100}
+  S.ghost=s.ghost.map(v=>Math.round(v*200)/200)}
 const noBlue=()=>["L","R"].every(e=>["red","green","amber"].includes(S.lens[e]));
 const lensName=()=>`${S.lens.L||"other"}/${S.lens.R||"other"}`;
 
@@ -184,10 +184,6 @@ function words(top,bottom){ // a grey card with a word in each half; "" leaves t
   const c=blank(),x=c.getContext("2d");x.fillStyle="#7c7c7c";x.fillRect(0,0,CW,CHT);
   x.fillStyle="#fff";x.textAlign="center";x.textBaseline="middle";x.font="900 150px system-ui,Arial,sans-serif";
   if(top)x.fillText(top,CW/2,CHT*.28);if(bottom)x.fillText(bottom,CW/2,CHT*.74);return c}
-function greyCard(){const c=blank(),x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,CW,CHT);
-  for(let i=0;i<8;i++){x.fillStyle=`rgb(${GREY[7-i]},${GREY[7-i]},${GREY[7-i]})`;x.fillRect(60+i*105,CHT*.62,105,110)}
-  x.fillStyle="#222";x.textAlign="center";x.font="700 44px system-ui,Arial,sans-serif";x.fillText("Wink one eye, then the other",CW/2,CHT*.3);
-  x.font="400 30px system-ui,Arial,sans-serif";x.fillText("Does this white card look equally bright to both?",CW/2,CHT*.3+56);return c}
 /* A made-up 3D scene, drawn once for each eye. d is depth in % of the width: below 0 is behind the screen. */
 function scene(eye){
   const c=blank(),x=c.getContext("2d"),W=CW,H=CHT,sh=d=>eye*d*W/200,hz=H*.56;
@@ -217,93 +213,81 @@ function loadScene(){ // the tuner hands over the frame it was showing (two pict
 }
 
 /* ---------- the screens ---------- */
-const STEPS=[]; // {id, n (step number shown), title, draw(main), ok()}
-const step=(id,n,title,draw,ok)=>STEPS.push({id,n,title,draw,ok});
+const STEPS=[]; // {id, n (step number shown), title, draw(main), ok(), skip()}
+const step=(id,n,title,draw,ok,skip)=>STEPS.push({id,n,title,draw,ok,skip});  // skip(): leave this screen out
 const cap=s=>s.charAt(0).toUpperCase()+s.slice(1);
-function slider(id,min,max,stepv,val,left,right){return `<div class="slide"><span>${left}</span><button data-nudge="-1" aria-label="A little less">−</button>
-  <input type="range" id="${id}" min="${min}" max="${max}" step="${stepv}" value="${val}" aria-label="${esc(left)} to ${esc(right)}"><button data-nudge="1" aria-label="A little more">+</button><span>${right}</span></div>`}
+function slider(id,min,max,stepv,val,left,right){return `<div class="slide"><span>${left}</span><button data-for="${id}" data-nudge="-1" aria-label="A little less">−</button>
+  <input type="range" id="${id}" min="${min}" max="${max}" step="${stepv}" value="${val}" aria-label="${esc(left)} to ${esc(right)}"><button data-for="${id}" data-nudge="1" aria-label="A little more">+</button><span>${right}</span></div>`}
 function wire(id,set,redraw){const el=$("#"+id);el.oninput=()=>{set(+el.value);redraw()};
-  document.querySelectorAll("[data-nudge]").forEach(b=>b.onclick=()=>{el.value=+el.value+(+b.dataset.nudge)*(+el.step);el.oninput()})}
+  document.querySelectorAll(`[data-for="${id}"]`).forEach(b=>b.onclick=()=>{el.value=+el.value+(+b.dataset.nudge)*(+el.step);el.oninput()})}
 
 step("where",0,"Glasses calibration",m=>{
   m.innerHTML=`<h1>Tune Pop 3D to your glasses and this screen</h1>
   <p><b>Open this on the screen you'll watch on, or cast it there.</b> Calibrating on a different screen still works, it's just tuned for that screen.</p>
   <ul><li>Any two-colour 3D glasses: red-cyan, green-magenta, red-green, amber-blue, or an odd pair.</li>
-  <li>Set the screen the way you watch films (same picture mode and brightness) and sit where you usually sit.</li>
-  <li>It takes a few minutes: a handful of taps and three sliders. You judge everything by eye, with the glasses on.</li></ul>
+  <li>Set the screen the way you watch films and sit where you usually sit.</li>
+  <li>Four quick steps, about two minutes, glasses on.</li></ul>
   <nav><button class="go" id="start">Start</button><button id="full2">Full screen</button><button id="paste">I have a glasses code</button></nav>
   <div id="savedbox"></div>`;
   $("#start").onclick=()=>go(1);$("#paste").onclick=()=>goto("import");
   $("#full2").hidden=!canFull();$("#full2").onclick=toggleFull;drawSaved()});
 
-function lensStep(e,n){step("lens"+e,n,"Which eye has which lens?",m=>{
-  m.innerHTML=`<h1>What colour is the lens over your <u>${EYE[e]}</u> eye?</h1><p>Put the glasses on the way you wear them, then take a look. Pick the closest colour.</p>
-  <div class="sw">${P3G.LENSES.map(k=>`<button data-k="${k}" class="${S.lens[e]==k?"on":""}"><i style="background:${LENS_CSS[k]}"></i>${k=="other"?"Something else":cap(k)}</button>`).join("")}</div>`;
-  m.querySelectorAll(".sw button").forEach(b=>b.onclick=()=>{S.lens[e]=b.dataset.k;S.seeded=false;if(!S.done)S.name="";go(1)})},()=>!!S.lens[e])}
-lensStep("L",1);lensStep("R",1);
 function lensNotes(){
+  if(!S.lens.L||!S.lens.R)return "";
   return noBlue()?`<div class="note">${cap(S.lens.L)} and ${S.lens.R} lenses both block blue, so full colour isn't physically possible with these glasses. Calibration makes the picture clean and evenly bright, close to black-and-white.</div>`
-    :S.lens.L==S.lens.R&&S.lens.L!="other"?`<div class="note">Both lenses the same colour can't keep the two eyes' pictures apart. Go back and check which colour each one is.</div>`:""}
+    :S.lens.L==S.lens.R&&S.lens.L!="other"?`<div class="note">Both lenses the same colour can't keep the two eyes' pictures apart. Check which colour each one is.</div>`:""}
+step("lenses",1,"Your glasses",m=>{
+  const row=e=>`<p><b>${EYE[e]} eye</b></p><div class="sw">${P3G.LENSES.map(k=>`<button data-e="${e}" data-k="${k}" class="${S.lens[e]==k?"on":""}"><i style="background:${LENS_CSS[k]}"></i>${k=="other"?"Other":cap(k)}</button>`).join("")}</div>`;
+  m.innerHTML=`<h1>Put the glasses on. What colour is each lens?</h1>${row("L")}${row("R")}<div id="lensnote">${lensNotes()}</div>
+  <label style="display:flex;gap:.6rem;align-items:center;color:var(--muted);font-size:.9rem"><input type="checkbox" id="meas" ${S.measure?"checked":""} style="width:1.3rem;height:1.3rem">
+  Also check what each lens lets through (6 taps, a closer fit for unusual or off-brand glasses)</label>`;
+  m.querySelectorAll(".sw button").forEach(b=>b.onclick=()=>{S.lens[b.dataset.e]=b.dataset.k;S.seeded=false;if(!S.done)S.name="";render()});
+  $("#meas").onchange=e=>{S.measure=e.target.checked;S.seeded=false}},()=>!!(S.lens.L&&S.lens.R));
 
-step("measure",2,"What each lens lets through",m=>{
-  m.innerHTML=`<h1>Next: what each lens lets through</h1>
-  <p>You'll see a red, a green and a blue screen with grey squares on it, once for each eye. Each time, tap the grey square that looks <b>as bright as the colour around it</b>.</p>
-  <ul><li>Look through <b>one lens at a time</b>: close or cover the other eye.</li><li>If the colour looks black through the lens, tap the black square.</li><li>Don't think too hard. The nearest match is fine.</li></ul>
-  ${lensNotes()}
-  <nav><button class="go" id="mgo">Start measuring</button><button id="mskip">Skip: use typical ${esc(lensName())} values</button></nav>`;
-  $("#mgo").onclick=()=>{S.skip=false;S.seeded=false;go(1)};$("#mskip").onclick=()=>{S.skip=true;S.seeded=false;goto("ghostL")}});
-
-for(const e of ["L","R"])for(let c=0;c<3;c++)step("m"+e+c,2,"What each lens lets through",m=>{
-  m.innerHTML=`<h1>Close your ${EYE[OTHER[e]]} eye. Which grey is as bright as the ${COLS[c]}?</h1>
-  <p>Look through the <b>${EYE[e].toLowerCase()} lens</b> only (${e=="L"?c+1:c+4} of 6). If the ${COLS[c]} looks black, tap the black square.</p>
+for(const e of ["L","R"])for(let c=0;c<3;c++)step("m"+e+c,1,"Lens check",m=>{
+  m.innerHTML=`<h1>Close your ${EYE[OTHER[e]]} eye. Tap the grey that looks as bright as the ${COLS[c]}.</h1>
+  <p>Through the <b>${EYE[e].toLowerCase()} lens</b> only (${e=="L"?c+1:c+4} of 6). If the ${COLS[c]} looks black, tap black. The nearest match is fine.</p>
   <div class="field" style="background:${COL_CSS[c]}">${GREY.map((v,k)=>`<button data-k="${k}" class="${S.g[e][c]===k?"on":""}" style="background:rgb(${v},${v},${v})" aria-label="${k==0?"Black: I can't see the colour":"Grey "+k+" of 7"}"></button>`).join("")}</div>`;
-  m.querySelectorAll(".field button").forEach(b=>b.onclick=()=>{S.g[e][c]=+b.dataset.k;S.seeded=false;b.classList.add("on");setTimeout(()=>go(1),140)})},()=>S.g[e][c]!=null);
+  m.querySelectorAll(".field button").forEach(b=>b.onclick=()=>{S.g[e][c]=+b.dataset.k;S.seeded=false;b.classList.add("on");setTimeout(()=>go(1),140)})},
+  ()=>S.g[e][c]!=null,()=>!S.measure);
 
-for(const e of ["L","R"])step("ghost"+e,3,"Ghost test",m=>{
-  seedSliders();const o=OTHER[e],k=e=="L"?0:1;
-  m.innerHTML=`<h1>Close your ${EYE[o]} eye. Slide until the word ${EYE[o]} fades away.</h1>
-  <p>Through the <b>${EYE[e].toLowerCase()} lens</b> you should see only the word ${EYE[e]}. A faint ${EYE[o]} is the other eye's picture leaking through (ghosting). Too far and it turns into a dark shadow: stop where it is least visible.</p>
-  <div class="stage"><canvas id="cv"></canvas></div>
-  ${slider("gh",0,0.5,0.005,S.ghost[k],"none","more")}`;
-  const L=words("LEFT",""),R=words("","RIGHT"),draw=()=>pack(L,R,mats(),$("#cv"));
-  wire("gh",v=>S.ghost[k]=v,draw);draw()});
-
-step("balance",4,"Brightness balance",m=>{
+step("ghost",2,"Ghosting",m=>{
   seedSliders();
-  m.innerHTML=`<h1>Wink each eye in turn. Slide toward the eye that looks brighter.</h1>
-  <p>Stop when the white card looks about equally bright to both eyes. Evening them out dims the brighter eye, so the whole picture gets darker: <b>close is good enough</b>.</p>
+  m.innerHTML=`<h1>Make the wrong word disappear, one eye at a time</h1>
+  <p><b>Close your right eye</b> and move the top slider until RIGHT fades away. Then <b>close your left eye</b> and move the bottom one until LEFT fades. Stop where it's least visible; too far turns it into a dark shadow.</p>
   <div class="stage"><canvas id="cv"></canvas></div>
-  ${slider("bal",-0.9,0.9,0.01,S.balance,"left eye brighter","right eye brighter")}`;
-  const c=greyCard(),draw=()=>pack(c,c,mats(),$("#cv"));wire("bal",v=>S.balance=v,draw);draw()});
+  ${slider("ghL",0,0.5,0.005,S.ghost[0],"Right eye closed","")}
+  ${slider("ghR",0,0.5,0.005,S.ghost[1],"Left eye closed","")}`;
+  const L=words("LEFT",""),R=words("","RIGHT"),draw=()=>pack(L,R,mats(),$("#cv"));
+  wire("ghL",v=>S.ghost[0]=v,draw);wire("ghR",v=>S.ghost[1]=v,draw);draw()});
 
 let CANDS=[];
-function candidates(){
+function candidates(){ // the same ghost settings with more or less evening-out of the two eyes' brightness, plus the nearest built-in
   const t=tvals(),out=[],same=(a,b)=>JSON.stringify(a)==JSON.stringify(b);
   const add=(label,sub,ghost,balance,M)=>{M=[P3G.r3m(M[0]),P3G.r3m(M[1])];if(!out.some(o=>same(o.M,M)))out.push({label,sub,ghost,balance,M})};
-  const b=S.balance,dir=Math.sign(b)||Math.sign(P3G.suggest(t.L,t.R).balance)||1,more=Math.max(-.9,Math.min(.9,b+dir*.2));
-  add("Yours","as you set it",S.ghost,b,P3G.solve(t.L,t.R,S.ghost,b));
-  add("Brighter","less evening-out",S.ghost,b/2,P3G.solve(t.L,t.R,S.ghost,b/2));
-  add("More even","a little darker",S.ghost,more,P3G.solve(t.L,t.R,S.ghost,more));
-  // the built-in matrices nearest to the solver's answer (either way round), to compare against
+  const b=Math.round(P3G.suggest(t.L,t.R).balance*100)/100;
+  add("Balanced","both eyes evened out",S.ghost,b,P3G.solve(t.L,t.R,S.ghost,b));
+  add("Brighter","half way",S.ghost,b/2,P3G.solve(t.L,t.R,S.ghost,b/2));
+  add("Brightest","no evening-out",S.ghost,0,P3G.solve(t.L,t.R,S.ghost,0));
   const plain=P3G.solve(t.L,t.R),flat=M=>M[0].concat(M[1]).flat(),cos=(a,b)=>{let s=0,x=0,y=0;for(let i=0;i<a.length;i++){s+=a[i]*b[i];x+=a[i]*a[i];y+=b[i]*b[i]}return s/Math.sqrt(x*y||1)};
   let best=null;for(const id in P3G.BUILTIN)for(const sw of [false,true]){const B=P3G.BUILTIN[id],M=sw?[B.MR,B.ML]:[B.ML,B.MR],c=cos(flat(plain),flat(M));if(!best||c>best.c)best={c,id,sw,M}}
-  add("Built-in "+best.id,best.sw?"standard, eyes swapped":"standard, not tuned to you",[0,0],0,best.M);
+  add("Built-in "+best.id,best.sw?"standard, eyes swapped":"standard, not tuned",[0,0],0,best.M);
   return out;
 }
-step("pick",5,"Pick the best",m=>{
+step("pick",3,"Pick the best",m=>{
   CANDS=candidates();if(S.pick>=CANDS.length)S.pick=0;
-  m.innerHTML=`<h1>Both eyes open. Which version looks best?</h1><p id="pickp">Look for clean edges with no double image, and a picture that feels evenly bright. Tap to switch between them.</p>
+  m.innerHTML=`<h1>Both eyes open. Which looks best?</h1><p id="pickp">Look for clean edges with no double image, and a picture that feels comfortable to both eyes. Tap to switch.</p>
   <div class="stage"><canvas id="cv"></canvas></div>
   <div class="cands">${CANDS.map((c,i)=>`<button data-i="${i}" class="${i==S.pick?"on":""}"><span>${String.fromCharCode(65+i)} · ${esc(c.label)}</span><small>${esc(c.sub)}</small></button>`).join("")}</div>`;
   const show=()=>loadScene().then(sc=>{if(!$("#cv"))return;pack(sc.L,sc.R,CANDS[S.pick].M,$("#cv"));
-    if(!sc.real)$("#pickp").textContent="A made-up test scene: the balls should sit at different depths and POP 3D should float in front of the screen. Look for clean edges with no double image. Tap to switch."});
+    if(!sc.real)$("#pickp").textContent="A made-up test scene: the balls sit at different depths and POP 3D floats in front. Look for clean edges with no double image. Tap to switch."});
   m.querySelectorAll(".cands button").forEach(b=>b.onclick=()=>{S.pick=+b.dataset.i;m.querySelectorAll(".cands button").forEach(x=>x.classList.toggle("on",x==b));show()});show()});
 
 function profile(){const c=CANDS[S.pick]||candidates()[0],t=tvals();
   return P3G.clean({v:1,name:S.name,lens:{L:S.lens.L||"other",R:S.lens.R||"other"},t:{L:t.L,R:t.R},ghost:c.ghost,balance:c.balance,ML:c.M[0],MR:c.M[1],screen:S.screen,created:new Date().toLocaleDateString("sv")})}
-step("save",6,"Name and save",m=>{
+step("save",4,"Name and save",m=>{
   if(!S.name)S.name=cap(lensName())+" glasses";
-  m.innerHTML=`<h1>Name these glasses</h1><p>One profile fits one pair of glasses on one screen. Name it so you'll recognise it, for example "Red/green on living-room TV".</p>
+  m.innerHTML=`<h1>Name these glasses</h1><p>For example "Red/green on living-room TV".</p>
   <label class="f">Name<input type="text" id="pname" maxlength="60" value="${esc(S.name)}"></label>
   <label class="f">Screen (optional)<input type="text" id="pscreen" maxlength="60" placeholder="e.g. living-room TV" value="${esc(S.screen)}"></label>
   <p class="err" id="perr"></p>
@@ -325,7 +309,7 @@ function wireShare(){const say=t=>{$("#copied").textContent=t;setTimeout(()=>{co
   const copy=async v=>{try{await navigator.clipboard.writeText(v);say("Copied")}catch(e){const t=$("#code"),old=t.value;t.value=v;t.select();const ok=document.execCommand&&document.execCommand("copy");t.value=old;say(ok?"Copied":"Select the text and copy it")}};
   $("#copyc").onclick=()=>copy($("#code").value);$("#copyl").onclick=()=>copy($("#link").value)}
 const backHref=id=>"/"+(id&&S.file?"#glasses="+encodeURIComponent(id)+"&file="+encodeURIComponent(S.file):"");
-step("done",6,"Name and save",m=>{const d=S.done;if(!d)return goto("where");
+step("done",4,"Name and save",m=>{const d=S.done;if(!d)return goto("where");
   m.innerHTML=`<h1>${d.id?"Saved: "+esc(d.p.name):S.app?"Not saved":"Your glasses code"}</h1>
   ${d.id?`<p>These glasses are now in the "Watch it with" list on every video${S.file?", and chosen for the video you came from":""}. Render a short preview and judge it on the real screen: the numbers here are only a starting point for your eyes.</p>`
     :S.app?`<p class="err">${esc(d.err)}</p><p>The code below still holds your calibration.</p>`
@@ -363,22 +347,22 @@ async function loadSaved(){try{const r=await fetch("/api/profiles"),j=await r.js
 /* ---------- moving between screens ---------- */
 const at=id=>STEPS.findIndex(s=>s.id==id), LAST=at("save");
 function goto(id){S.i=at(id);render()}
-function go(d){S.i=Math.max(0,Math.min(LAST,S.i+d));render()}
+function go(d){let i=S.i+d;while(i>0&&i<LAST&&STEPS[i].skip&&STEPS[i].skip())i+=d;S.i=Math.max(0,Math.min(LAST,i));render()}
 function render(){
   const s=STEPS[S.i],m=$("#main"),flow=S.i<=LAST&&S.i>0;
-  $("#where").textContent=s.n?`Step ${s.n} of 6 · ${s.title}`:s.title;
-  $("#prog i").style.width=(s.id=="done"?100:flow?100*S.i/(LAST+1):0)+"%";
+  $("#where").textContent=s.n?`Step ${s.n} of 4 · ${s.title}`:s.title;
+  $("#prog i").style.width=(s.id=="done"?100:flow?100*s.n/5:0)+"%";
   $("#close").hidden=!S.app;
   s.draw(m);
-  if(flow){ // Back under every step of the flow; Next where the step doesn't move on by itself
-    const taps=s.id.startsWith("lens")||s.id.startsWith("m"), own=s.id=="measure"||s.id=="save";
+  if(flow){ // Back under every step; Next unless the step moves on by itself (a tap) or has its own button
+    const taps=s.id.startsWith("m"),ready=!s.ok||s.ok();
     const nav=document.createElement("nav");
-    nav.innerHTML=`<button id="back">Back</button><span class="sp"></span>`+(own?"":taps?(s.ok()?`<button id="next">Next</button>`:""):`<button class="go" id="next">Next</button>`);
+    nav.innerHTML=`<button id="back">Back</button><span class="sp"></span>`+(s.id=="save"||(taps&&!ready)?"":`<button class="${taps?"":"go"}" id="next" ${ready?"":"disabled"}>Next</button>`);
     m.append(nav);
-    $("#back").onclick=()=>{if(s.id=="ghostL"&&S.skip)return goto("measure");go(-1)};
+    $("#back").onclick=()=>go(-1);
     if($("#next"))$("#next").onclick=()=>go(1);
   }
-  m.scrollTop=0;
+  if(S.shown!==S.i)m.scrollTop=0;S.shown=S.i;  // a redraw of the same step keeps its scroll position
 }
 /* full screen, with a way out that is always on screen */
 const canFull=()=>!!document.documentElement.requestFullscreen;

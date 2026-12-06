@@ -128,15 +128,16 @@ lenses. Real glasses vary from brand to brand, and the screen's colours matter a
 pair can look washed out, doubled (ghosting) or brighter in one eye. **+ Calibrate new glasses** on a video's
 card (or **Calibrate new glasses** in the tuner) tunes the colour mixing to your pair on your screen:
 
-1. **Where you watch.** Open it on the screen you'll watch on, set up the way you watch films.
-2. **Which lens is where.** Pick the colour over each eye.
-3. **What each lens lets through.** One eye at a time, tap the grey square that looks as bright as a red, a
-   green and a blue patch (or skip this and use typical values for those colours).
-4. **Ghosting.** Slide until the word meant for the other eye fades away, once per eye.
-5. **Brightness.** Slide until a white card looks about as bright to both eyes.
-6. **Pick and save.** Compare a few versions on a 3D picture, name the pair, and save it.
+Open it on the screen you'll watch on, set up the way you watch films, then:
 
-It takes a few minutes; you judge everything by eye with the glasses on, and the result is only as good as
+1. **Your glasses.** Pick the colour over each eye. For unusual or off-brand lenses you can tick a short extra
+   check: one eye at a time, tap the grey square that looks as bright as a red, a green and a blue patch.
+2. **Ghosting.** One eye at a time, slide until the word meant for the other eye fades away.
+3. **Pick the best.** Compare a few versions on a 3D picture: more or less evening-out of the two eyes'
+   brightness, and the nearest built-in.
+4. **Name and save.**
+
+It takes about two minutes; you judge everything by eye with the glasses on, and the result is only as good as
 those judgements. Render a short preview and check it on the real screen. Some lenses can't show full colour
 whatever the settings: **red-green glasses block blue in both eyes**, so with them calibration aims for a
 clean, evenly bright picture close to black-and-white. Red-cyan and green-magenta pairs can keep more colour.
@@ -145,9 +146,9 @@ Your glasses then appear under "Watch it with" on every video and in the tuner. 
 **glasses code**, a line of text holding the whole profile, which you can copy, keep, or give to someone with
 the same glasses. Paste one under **I have a glasses code** on the calibration page. Nothing is stored online.
 
-| Lens check | Ghost test | Picking a version |
+| Your glasses | Ghost test | Picking a version |
 |---|---|---|
-| ![One step of the lens check on a phone: a red field with eight grey squares to tap](docs/screenshots/calibrate-measure.png) | ![The ghost test on a phone: the words LEFT and RIGHT with a slider](docs/screenshots/calibrate-ghost.png) | ![Picking between four versions of a made-up 3D test scene](docs/screenshots/calibrate-pick.png) |
+| ![Choosing the lens colour for each eye on a phone, with a note that red and green lenses block blue](docs/screenshots/calibrate-lenses.png) | ![The ghost test on a phone: the words LEFT and RIGHT with a slider](docs/screenshots/calibrate-ghost.png) | ![Picking between four versions of a made-up 3D test scene](docs/screenshots/calibrate-pick.png) |
 
 ## Sound and subtitles
 

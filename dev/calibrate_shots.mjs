@@ -78,20 +78,22 @@ try {
     const click = sel => run(`const e=document.querySelector(${JSON.stringify(sel)});if(!e)throw new Error("nothing matches "+${JSON.stringify(sel)});e.click()`);
     const slide = (id, v) => run(`const e=document.getElementById("${id}");e.value=${v};e.dispatchEvent(new Event("input"))`);
 
+    // the phone run also does the optional lens check; the others take the default route without it
+    const measure = name === "phone";
     await shot("where");
-    await click("#start"); await shot("lens-left");
-    await click('.sw button[data-k="red"]'); await shot("lens-right");
-    await click('.sw button[data-k="green"]'); await shot("measure-intro");
-    await click("#mgo");
-    // red lens: red bright, green nearly gone, blue gone; green lens: a little red, green bright, a little blue
-    const taps = [7, 1, 0, 1, 7, 1];
-    for (let i = 0; i < 6; i++) {
-      if (i === 0 || i === 4) await shot(`measure-${i < 3 ? "left" : "right"}-${["red", "green", "blue"][i % 3]}`);
-      await click(`.field button[data-k="${taps[i]}"]`); await sleep(220);
+    await click("#start"); await shot("lenses");
+    await click('.sw button[data-e="L"][data-k="red"]'); await click('.sw button[data-e="R"][data-k="green"]');
+    if (measure) await click("#meas");
+    await shot("lenses-picked"); await click("#next");
+    if (measure) {
+      // red lens: red bright, green nearly gone, blue gone; green lens: a little red, green bright, a little blue
+      const taps = [7, 1, 0, 1, 7, 1];
+      for (let i = 0; i < 6; i++) {
+        if (i === 0) await shot("lens-check");
+        await click(`.field button[data-k="${taps[i]}"]`); await sleep(220);
+      }
     }
-    await shot("ghost-left"); await slide("gh", 0.06); await click("#next");
-    await slide("gh", 0.03); await shot("ghost-right"); await click("#next");
-    await slide("bal", 0.25); await shot("balance"); await click("#next");
+    await shot("ghost"); await slide("ghL", 0.06); await slide("ghR", 0.03); await click("#next");
     await sleep(300); await shot("pick");
     await click('.cands button[data-i="1"]'); await click('.cands button[data-i="0"]'); await click("#next");
     await run(`const e=document.getElementById("pname");e.value="Red/green test (${name})";e.dispatchEvent(new Event("input"))`);

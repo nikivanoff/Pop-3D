@@ -25,7 +25,7 @@ Until v6 the project was called the "Make It 3D Drop Box" and its files were `ma
 | `pop3d_sample.py` | Runs in the make-it-3d venv. Decodes a short window before each sample time, runs convert3d's own depth pipeline (model loaded once), saves `<ms>.jpg` + `<ms>_depth.png`, finds the scene cut either side with ffmpeg `select='gt(scene,0.3)'` (±180 s), writes `samples.json`. Accumulates across calls; existing frames are skipped. |
 | `pop3d_run.py` | Runs convert3d.py with three runtime patches: (1) encoder gets `-an -sn`, no `-map 1:a?`, no `-shortest` → video-only output; (2) `--colors green-magenta` swaps in Dubois green/magenta matrices, or `--matrix-file <profile.json>` swaps in a glasses profile's; (3) on Apple GPUs (MPS), `grid_sample` with border padding becomes a clamped grid with zero padding (same result with `align_corners=True`), since MPS has no border padding. |
 | `pop3d_glasses.py` | Glasses profiles, stdlib only (the server and the converter's Python both import it): the calibration solver (`solve`, `suggest`), the two built-in profiles, `clean_profile`, the `profiles.json` store and the share code (`encode`/`decode`). |
-| `calibrate.html` | The glasses calibration page, served at `/calibrate`. One self-contained file: the same solver in JavaScript (`<script id="solver">`, kept in step with `pop3d_glasses.py`), the six steps, and import/export of share codes. Calibrating needs no API; it saves through `/api/profiles` only when that answers. |
+| `calibrate.html` | The glasses calibration page, served at `/calibrate`. One self-contained file: the same solver in JavaScript (`<script id="solver">`, kept in step with `pop3d_glasses.py`), the four steps, and import/export of share codes. Calibrating needs no API; it saves through `/api/profiles` only when that answers. |
 | `Pop 3D.bat` / `Pop 3D.command` | Windows / Mac launchers; they run `pop3d_app.py`. Dragging videos onto the .bat adds them without copying. |
 | `assets/` | `pop3d.svg` and the icon built from it by `dev/make_icon.mjs` (16 to 256 px in one `.ico`). |
 | `packaging/` | The Windows release: `build.ps1` (the whole build), `launcher.cs` (`Pop 3D.exe`), `pop3d.iss` (Inno Setup installer), `requirements.txt` (pinned window libraries). See "Windows release" below. |
@@ -135,12 +135,13 @@ and is saved to the server 400 ms after each change (`saveTune`), restored by `r
 path is random). It keys both `tuning.json` and the samples folder, so tuning and sample frames survive a
 reload, a restart and re-adding the same video. A file with saved frames is not re-sampled on add.
 
-**Glasses calibration** (`calibrate.html`, maths in `pop3d_glasses.py`). Steps: lens colour per eye → per eye, the grey
-step (of 8, each ~2.5× the light of the last) matching a pure R, G and B patch, which gives relative transmissions
-t = (lin(grey) / luma weight of that colour) normalised to the brightest → ghost slider per eye (LEFT drawn only in the left
-picture, RIGHT only in the right) → balance slider on a white card → pick among "yours", "brighter" (half the balance),
-"more even" (more balance) and the nearest built-in (either eye order) on the tuner's frame or a procedural scene → name and save.
-Skipping the lens check uses typical values for the chosen colours. The sliders start at `suggest()`'s prediction from t.
+**Glasses calibration** (`calibrate.html`, maths in `pop3d_glasses.py`). Four steps: (1) lens colour for both eyes on one
+screen, with an optional lens check: per eye, the grey step (of 8, each ~2.5× the light of the last) matching a pure R, G and
+B patch, giving relative transmissions t = (lin(grey) / luma weight of that colour) normalised to the brightest; without it,
+typical values for the chosen colours; (2) two ghost sliders on one screen (LEFT drawn only in the left picture, RIGHT only in
+the right), starting at `suggest()`'s prediction; (3) pick among balance = `suggest()`'s value, half of it and none, plus the
+nearest built-in (either eye order), on the tuner's frame or a procedural scene; (4) name and save. There is no balance slider:
+the first version had one and felt long, and brightness balance is easier to judge side by side on a picture than on a white card.
 Solver: `C_eye = X·diag(t_eye)`, `P = (C_LᵀC_L + C_RᵀC_R + λI)⁻¹`, `ML = P·C_Lᵀ·X`, `MR = P·C_Rᵀ·X` (λ = 1e-3, raised ×4 while
 any entry exceeds 3, which happens only for lenses too alike to separate); each output row of [ML MR] scaled to sum to 1
 (Dubois's matrices nearly do) or zeroed if neither lens passes that colour; ghost cancel `MR -= kL·(ML·1)·yᵀ`,
@@ -212,7 +213,7 @@ Glasses profiles (v10), same Windows machine, `dev/testvids/scenes.mkv` (Decembe
 - `dev/parity_check.py`, tuner vs convert3d on one sample frame: red-cyan 0.197/255, green-magenta 0.218/255, the test
   profile 0.186/255 mean abs diff, 0% of pixels off by more than 10.
 - `dev/solver_test.py`: JS and Python solvers agree to 3e-14 over 3,049 cases; share codes round-trip both ways.
-- `dev/calibrate_shots.mjs`: the whole flow at 390×844 (phone), 1920×1080 and 3840×2160, every step fits with no
+- `dev/calibrate_shots.mjs`: the whole flow at 390×844 (phone, with the optional lens check), 1920×1080 and 3840×2160, every step fits with no
   scrolling and no button under 38 px; saved into the app at each size. Also driven inside the pywebview window:
   saves to the app, full screen on and off, Close returns to the main page.
 - Old `tuning.json` entries (no `profile`) load unchanged.

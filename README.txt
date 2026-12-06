@@ -27,7 +27,7 @@ Each video gets three steps:
   3 CONVERT         Renders the whole video, scene by scene where you tuned scenes, and joins it.
 Red-cyan is the default. Projector, 3D TV and VR are under "Other 3D screens".
 Other glasses, or glasses that look washed out or doubled: "+ Calibrate new glasses" on a card
-runs a few-minute test on the screen you watch on and saves the result for your pair. You judge
+runs a two-minute test on the screen you watch on and saves the result for your pair. You judge
 it by eye; red-green glasses block blue, so with them expect a clean picture, not full colour.
 Finished files go to Videos\Pop 3D (Movies on a Mac).
 Tuned settings and the sample frames are saved per video: reload the page, restart Pop 3D
