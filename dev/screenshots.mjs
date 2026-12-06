@@ -69,14 +69,14 @@ try {
   await run(`const fid=state.files[0].id;openTuner(fid);
     for(let i=0;i<60&&T.samples.length<3;i++)await new Promise(r=>setTimeout(r,500));
     const set=(id,v)=>{const e=document.getElementById(id);e.value=v;e.dispatchEvent(new Event("input",{bubbles:true}))};
-    document.querySelector("#gsel button[data-p=glasses]").click();
+    const glasses=v=>{$("#gsel").value=v;$("#gsel").dispatchEvent(new Event("change"))};glasses("glasses");
     await pick(T.samples[0].ms);set("strength",2.6);set("pop",0.35);
     const mid=T.samples[Math.floor(T.samples.length/2)].ms;await pick(mid);
     if(owner(mid)==null)document.querySelector("#scope button[data-s=scene]").click();
     set("strength",3.4);set("edge",3);await new Promise(r=>setTimeout(r,800))`);
   await shot("tuner.png");
   // 3 the same frame for green-magenta glasses
-  await run(`document.querySelector("#gsel button[data-p=glasses_gm]").click();await new Promise(r=>setTimeout(r,800))`);
+  await run(`$("#gsel").value="glasses_gm";$("#gsel").dispatchEvent(new Event("change"));await new Promise(r=>setTimeout(r,800))`);
   await shot("tuner-green-magenta.png");
   // 4 the depth map the 3D is made from
   await run(`document.querySelector("#mode button[data-m=depth]").click();await new Promise(r=>setTimeout(r,600))`);

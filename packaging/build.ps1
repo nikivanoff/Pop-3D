@@ -6,7 +6,7 @@
 # What it puts together:
 #   Pop 3D.exe   a small launcher compiled from launcher.cs with the C# compiler that ships with Windows
 #   python\      the official Python from nuget.org (version and hash pinned below), plus requirements.txt
-#   app\         pop3d*.py and the icon
+#   app\         pop3d*.py, calibrate.html and the icon
 #
 # Needs: Inno Setup 6 (winget install JRSoftware.InnoSetup) and internet on the first run (downloads are
 # cached in build\cache). -SignScript is a script that signs the files it is given, e.g. a signtool wrapper;
@@ -68,7 +68,7 @@ if ($leak) { throw "the build folder's path is written inside: $($leak.Path -joi
 
 # ---- the app
 New-Item -ItemType Directory -Force "$stage\app\assets" | Out-Null
-Copy-Item "$root\pop3d.py", "$root\pop3d_app.py", "$root\pop3d_run.py", "$root\pop3d_sample.py" "$stage\app"
+Copy-Item "$root\pop3d.py", "$root\pop3d_app.py", "$root\pop3d_run.py", "$root\pop3d_sample.py", "$root\pop3d_glasses.py", "$root\calibrate.html" "$stage\app"
 Copy-Item "$root\assets\pop3d.ico" "$stage\app\assets"
 Copy-Item "$root\README.txt", "$root\LICENSE", "$root\NOTICE" $stage
 

@@ -384,6 +384,8 @@ function render(){
 const canFull=()=>!!document.documentElement.requestFullscreen;
 function toggleFull(){document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen().catch(()=>{})}
 function showFull(){const on=!!document.fullscreenElement;$("#full").textContent=on?"Exit full screen":"Full screen";$("#full").hidden=!canFull();const b=$("#full2");if(b){b.textContent=on?"Exit full screen":"Full screen"}}
+// a file dropped on this page would replace it (and in the app window, the app's page): ignore drops here
+addEventListener("dragover",e=>e.preventDefault());addEventListener("drop",e=>e.preventDefault());
 $("#full").onclick=toggleFull;document.addEventListener("fullscreenchange",showFull);showFull();
 
 (async()=>{
