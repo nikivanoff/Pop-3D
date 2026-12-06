@@ -407,7 +407,7 @@ step("save",4,"Name and save",m=>{
     S.done={p,code:P3G.encode(p),id:null,err:""};
     if(S.app){try{const r=await fetch("/api/profiles",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(p)}),j=await r.json();
       if(r.ok)S.done.id=j.profile.id;else S.done.err=j.error||"Couldn't save."}catch(e){S.done.err="Couldn't reach Pop 3D."}}
-    try{sessionStorage.removeItem("pop3d.calib")}catch(e){}
+    try{if(sessionStorage.getItem("pop3d.calib"))sessionStorage.setItem("pop3d.back","tuner");sessionStorage.removeItem("pop3d.calib")}catch(e){}
     goto("done")}});
 
 function shareBox(p,code){const link=location.origin+location.pathname+"#profile="+code;
@@ -421,11 +421,11 @@ function wireShare(){const say=t=>{$("#copied").textContent=t;setTimeout(()=>{co
 const backHref=id=>"/"+(id&&S.file?"#glasses="+encodeURIComponent(id)+"&file="+encodeURIComponent(S.file):"");
 step("done",4,"Name and save",m=>{const d=S.done;if(!d)return goto("where");
   m.innerHTML=`<h1>${d.id?"Saved: "+esc(d.p.name):S.app?"Not saved":"Your glasses code"}</h1>
-  ${d.id?`<p>These glasses are now in the "Watch it with" list on every video${S.file?", and chosen for the video you came from":""}, with your brightness and 3D settings. Render a short preview and judge it on the real screen.</p>`
+  ${d.id?`<p>These glasses are now in the "Watch it with" list on every video${S.file?", chosen for the video you came from,":""} and the starting choice for new videos, with your brightness and 3D settings. Wherever they're in use you'll see <b>✓ Calibrated</b>. Render a short preview and judge it on the real screen.</p>`
     :S.app?`<p class="err">${esc(d.err)}</p><p>The code below still holds your calibration.</p>`
     :`<p>This page isn't connected to Pop 3D, so copy the code and paste it into Pop 3D on the computer that makes your videos.</p>`}
   ${shareBox(d.p,d.code)}
-  <nav>${S.app?`<a class="btn go" href="${esc(backHref(d.id))}">Back to Pop 3D</a>`:""}<button id="again">Calibrate another pair</button></nav>`;
+  <nav>${S.app?`<a class="btn go" href="${esc(backHref(d.id))}">${(()=>{try{return sessionStorage.getItem("pop3d.back")=="tuner"&&S.file}catch(e){return false}})()?"Back to tuning the 3D":"Back to Pop 3D"}</a>`:""}<button id="again">Calibrate another pair</button></nav>`;
   wireShare();$("#again").onclick=()=>location.assign(location.pathname+location.search)});
 
 step("import",0,"Glasses code",m=>{

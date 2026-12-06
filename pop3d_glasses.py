@@ -263,12 +263,15 @@ class Store:
         self.path = path
         self.lock = threading.Lock()
         self._saved = None
+        self._default = None  # the glasses new videos start with: the last ones chosen or calibrated
 
     def _load(self):
         if self._saved is None:
             saved = {}
             try:
-                d = json.loads(self.path.read_text(encoding="utf-8")).get("profiles", {})
+                raw = json.loads(self.path.read_text(encoding="utf-8"))
+                d = raw.get("profiles", {})
+                self._default = raw.get("default") if isinstance(raw.get("default"), str) else None
                 for pid, p in d.items():
                     try:
                         if pid not in BUILTIN and pid == slug(pid):
@@ -283,8 +286,25 @@ class Store:
     def _write(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"v": 1, "profiles": self._saved}, ensure_ascii=False), encoding="utf-8")
+        d = {"v": 1, "profiles": self._saved}
+        if self._default:
+            d["default"] = self._default
+        tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
         tmp.replace(self.path)
+
+    def default(self):
+        """Id of the glasses new videos start with ("red-cyan" until someone picks or calibrates others)."""
+        with self.lock:
+            saved, d = self._load(), self._default
+            return d if d in BUILTIN or d in saved else "red-cyan"
+
+    def set_default(self, pid):
+        with self.lock:
+            if pid not in BUILTIN and pid not in self._load():
+                raise ValueError("Unknown glasses.")
+            if self._default != pid:
+                self._default = pid
+                self._write()
 
     def get(self, pid):
         with self.lock:
@@ -310,6 +330,7 @@ class Store:
                 pid = f"{base}-{n}"
                 n += 1
             saved[pid] = p
+            self._default = pid  # just calibrated: these are the glasses at hand
             self._write()
         return dict(p, id=pid, builtin=False, code=encode(p))
 

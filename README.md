@@ -146,7 +146,12 @@ everything by eye with the glasses on, and the result is only as good as those j
 whatever the settings: **red-green glasses block blue in both eyes**, so with them calibration aims for a
 clean, evenly bright picture close to black-and-white. Red-cyan and green-magenta pairs can keep more colour.
 
-Your glasses then appear under "Watch it with" on every video and in the tuner. Each one also has a
+Your glasses then appear under "Watch it with" on every video and in the tuner, and become the starting choice
+for videos you haven't tuned yet (Pop 3D remembers the glasses you last chose). Wherever they're in use, the card
+and the tuner say **✓ Calibrated** with your brightness and starting depth; the built-in pairs say they're
+standard colours. If you started calibrating from the tuner, **Back to tuning the 3D** takes you straight back
+into it with the new glasses on. A video you had already tuned keeps its own depth until you press
+**Reset to calibrated depth**. Each one also has a
 **glasses code**, a line of text holding the whole profile, which you can copy, keep, or give to someone with
 the same glasses. Paste one under **I have a glasses code** on the calibration page. Nothing is stored online.
 

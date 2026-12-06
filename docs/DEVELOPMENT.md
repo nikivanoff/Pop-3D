@@ -83,8 +83,8 @@ removes the real install's right-click entry and its *Installed apps* record. Th
 ## Architecture
 
 **Server/API** (all local-only; requests with a non-localhost Host or Origin get 403):
-- `GET /` page · `GET /api/state` (includes `profiles`) · `GET /api/version`
-- `GET /calibrate` the calibration page · `GET /calibrate-clip.mp4` its depth scene · `GET /api/profiles` · `POST /api/profiles` (a profile, or `{"code": share code}`) · `POST /api/profiles/<id>/delete`
+- `GET /` page · `GET /api/state` (includes `profiles` and `glasses_default`) · `GET /api/version`
+- `GET /calibrate` the calibration page · `GET /calibrate-clip.mp4` its depth scene · `GET /api/profiles` · `POST /api/profiles` (a profile, or `{"code": share code}`) · `POST /api/profiles/default {id}` · `POST /api/profiles/<id>/delete`
 - `PUT /api/upload?name=` raw body upload → file + auto-queued sample job
 - `POST /api/add-path` add a local file by path (used when a second launch hands files over)
 - `POST /api/jobs` render job · `POST /api/jobs/<id>/cancel`
@@ -129,7 +129,12 @@ The glasses list (every profile) sets the card's choice: `glasses` and `glasses_
 profile's `ML`/`MR` and `bright` directly, and a profile's `depth` fills strength/pop where a video has no saved tuning.
 "Calibrate new glasses" puts the current frame and its two eye views in `sessionStorage`
 (`pop3d.calib`, `{O,L,R}` JPEG data URLs) so the calibration page's match step shows the user's own video; when it saves it links back with
-`#glasses=<id>&file=<fid>` and that card switches to the new glasses. Tuning state lives in page memory (`TUNE`)
+`#glasses=<id>&file=<fid>` and that card switches to the new glasses; if it was opened from the tuner (calibrate.html
+sets `sessionStorage["pop3d.back"]="tuner"` on save), `pickFromHash` reopens the tuner. New cards start with
+`state.glasses_default`: `profiles.json`'s `default`, set when a profile is saved or imported and by
+`POST /api/profiles/default {id}` whenever glasses are picked on a card or in the tuner (red-cyan until then).
+`gnote()` writes the "✓ Calibrated" / "Standard colours" line under the card's pills and in the tuner (`#tgnote`).
+Tuning state lives in page memory (`TUNE`)
 and is saved to the server 400 ms after each change (`saveTune`), restored by `restoreTuning` on load.
 
 **File identity** (`file_key`): sha1 of path + size + mtime, or original name + size for dropped copies (their
@@ -159,7 +164,7 @@ use `ML`/`MR` and `bright`. Share code = base64url of the compact profile JSON; 
 opens the import step. Idealised red-cyan lenses give matrices with cosine 0.99 to Dubois's; red/green lenses give near-zero
 blue rows, as they must. **Nothing here has been judged through real glasses.**
 
-**Version handoff:** `VERSION` (currently "10") is served at `/api/version`. On start, if the port is busy:
+**Version handoff:** `VERSION` (currently "11") is served at `/api/version`. On start, if the port is busy:
 same version → hand files over and open the page; older → `POST /api/shutdown`; if that's unsupported
 (v1) → stop old processes (PowerShell `Get-CimInstance Win32_Process` match on `make3d_drop`, `pop3d.py` or `pop3d_app`,
 sparing own pid and parent py.exe), asking first if it's rendering. **Bump VERSION whenever the page/API changes.**
