@@ -20,6 +20,7 @@ green-magenta glasses, original-audio and subtitle handling, a queue, and a sign
 |---|---|---|
 | Red-cyan paper glasses and any TV, monitor or projector | **Red-cyan glasses** (default) | Anaglyph video, red lens on the left eye |
 | Green-magenta glasses and any screen | **Green-magenta glasses** | Anaglyph video with truer colour, green lens on the left eye |
+| Any other two-colour glasses (red-green, amber-blue, an odd pair), or glasses that look washed out or doubled | **+ Calibrate new glasses** | Anaglyph video mixed for your own glasses on your own screen (see [Your own glasses](#your-own-glasses)) |
 | A 3D projector | **3D projector** | Half side-by-side 1080p, gentler depth for big screens |
 | A 3D TV | **3D TV** | Half side-by-side 1080p |
 | A VR headset (Quest, Vision Pro player apps, Pico) | **VR headset** | Full side-by-side |
@@ -115,9 +116,38 @@ cancelled. When one finishes, **Play** opens it in your video player and **Show 
 
 Finished files go to `Videos\Pop 3D` (`Movies/Pop 3D` on a Mac). File names follow what players expect:
 `name_3D_anaglyph`, `name_3D_anaglyph_GM`, `name.3D.HSBS` (Kodi) and `name_3D_LRF_Full_SBS` (Skybox, DeoVR).
+Glasses you calibrated add their name: `name_3D_anaglyph_red-green-on-living-room-tv`.
 
 **Your tuning is remembered.** Settings, per-scene overrides, the glasses choice and the sample frames are
 saved per video. Reload the page, restart Pop 3D or add the same video again next week and they come back.
+
+## Your own glasses
+
+The two built-in choices use Eric Dubois's colour matrices, made for typical red-cyan and green-magenta
+lenses. Real glasses vary from brand to brand, and the screen's colours matter as much as the lenses, so a
+pair can look washed out, doubled (ghosting) or brighter in one eye. **+ Calibrate new glasses** on a video's
+card (or **Calibrate new glasses** in the tuner) tunes the colour mixing to your pair on your screen:
+
+1. **Where you watch.** Open it on the screen you'll watch on, set up the way you watch films.
+2. **Which lens is where.** Pick the colour over each eye.
+3. **What each lens lets through.** One eye at a time, tap the grey square that looks as bright as a red, a
+   green and a blue patch (or skip this and use typical values for those colours).
+4. **Ghosting.** Slide until the word meant for the other eye fades away, once per eye.
+5. **Brightness.** Slide until a white card looks about as bright to both eyes.
+6. **Pick and save.** Compare a few versions on a 3D picture, name the pair, and save it.
+
+It takes a few minutes; you judge everything by eye with the glasses on, and the result is only as good as
+those judgements. Render a short preview and check it on the real screen. Some lenses can't show full colour
+whatever the settings: **red-green glasses block blue in both eyes**, so with them calibration aims for a
+clean, evenly bright picture close to black-and-white. Red-cyan and green-magenta pairs can keep more colour.
+
+Your glasses then appear under "Watch it with" on every video and in the tuner. Each one also has a
+**glasses code**, a line of text holding the whole profile, which you can copy, keep, or give to someone with
+the same glasses. Paste one under **I have a glasses code** on the calibration page. Nothing is stored online.
+
+| Lens check | Ghost test | Picking a version |
+|---|---|---|
+| ![One step of the lens check on a phone: a red field with eight grey squares to tap](docs/screenshots/calibrate-measure.png) | ![The ghost test on a phone: the words LEFT and RIGHT with a slider](docs/screenshots/calibrate-ghost.png) | ![Picking between four versions of a made-up 3D test scene](docs/screenshots/calibrate-pick.png) |
 
 ## Sound and subtitles
 
@@ -151,7 +181,8 @@ python pop3d.py     [videos ...] [--port 8765] [--out FOLDER] [--no-browser]    
 - The page only listens on `127.0.0.1` and refuses requests from other sites. Your videos never leave the computer.
 - The only downloads are the one-time setup: the converter from GitHub, PyTorch, and the depth model. Once the depth model is on
   your disk, conversions run without contacting the internet at all.
-- The data folder holds sample frames (`samples`), saved tuning (`tuning.json`), the app window's own small
+- The data folder holds sample frames (`samples`), saved tuning (`tuning.json`), your calibrated glasses
+  (`profiles.json`), the app window's own small
   Python environment (`app-env`), a log (`pop3d.log`) and, in browser-tab mode only, copies of dropped files
   (`uploads`). The ✕ on a card removes the video from the list and deletes its copy if there is one.
 
@@ -189,7 +220,7 @@ unedited copy of it and builds an app around it:
 | How you use it | Claude Code plugin or command line | A desktop app: double-click, drag and drop |
 | Choosing settings | Set flags, render, look, repeat | Live tuner on real frames, instant feedback |
 | Per-scene settings | One setting for the whole video | Any scene can have its own; joined frame-exactly |
-| Glasses | Red-cyan | Red-cyan and green-magenta |
+| Glasses | Red-cyan | Red-cyan, green-magenta, and any pair you calibrate |
 | Audio | Re-encoded | Original tracks copied untouched, AAC as an option or fallback |
 | Subtitles | Not carried over | Carried over in MKV |
 | Several videos | One command each | A queue with progress, time left, cancel, play and show in folder |
@@ -208,6 +239,8 @@ What is Pop 3D's own work, for the curious:
   joined with no dropped or repeated frames.
 - **Green-magenta 3D.** make-it-3d renders red-cyan only. Pop 3D supplies the green-magenta colour matrices
   to it when it runs (`pop3d_run.py`), without editing its files.
+- **Glasses calibration** (`calibrate.html`, `pop3d_glasses.py`). A short test on your own screen and a
+  least-squares solver, after Dubois's method, that turns what you saw into colour matrices for your glasses.
 - **Audio and subtitles.** The converter's own audio step is switched off; Pop 3D copies the original tracks
   and subtitles into the result itself, and picks MP4 or MKV to suit them.
 - **The app.** Local server, job queue, saved tuning per video, file details, desktop window, and the Windows
@@ -221,7 +254,8 @@ About 2,000 lines of Python and of the page's HTML, CSS and JavaScript, all in t
   converter. Pop 3D downloads a pinned copy (v0.3.0) and leaves its files unedited.
 - **[Video Depth Anything](https://github.com/DepthAnything/Video-Depth-Anything)** and
   **[Depth Anything V2](https://github.com/DepthAnything/Depth-Anything-V2)** (Apache-2.0, Small models): the depth estimation.
-- **Eric Dubois**: the least-squares anaglyph colour matrices, red-cyan and green-magenta.
+- **Eric Dubois**: the least-squares anaglyph colour matrices, red-cyan and green-magenta, and the
+  least-squares method the glasses calibration follows.
 - **[ffmpeg](https://ffmpeg.org)**: reading, encoding and muxing.
 - **[pywebview](https://pywebview.flowrl.com)** (BSD-3-Clause): the app window.
 

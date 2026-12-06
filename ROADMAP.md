@@ -12,7 +12,8 @@ Sizes are rough: **S** is a day or less, **M** a few days, **L** a week or more.
 
 | Item | Size | Notes |
 |---|---|---|
-| Green-magenta calibration | S | Ghost-cancel slider and a test pattern in the tuner, saved per glasses type. Needs real glasses to set the default. |
+| Green-magenta check with real glasses | S | The glasses calibration can now tune any pair, but the built-in green-magenta matrices have still never been looked at through real green-magenta glasses. |
+| Calibration tried by people | S | The calibration flow has only been checked by script and on screenshots. Someone needs to run it with a few real pairs (red-green, red-cyan, green-magenta) on a TV and a phone, and see whether the steps make sense and the result looks better. |
 | Clean-machine test on Windows | S | No Python, no ffmpeg, no GPU: every failure should say what to install. |
 | E-AC3 preview offset | S | Previews into MP4 start their audio about 20 ms early. Find the cause or document it. |
 | Mac | S | Not offered yet. Early trial runs on Apple Silicon worked; it needs hands-on testing before the README can offer it. |
@@ -65,7 +66,8 @@ shipping it inside the installer.
 | Item | Size | Notes |
 |---|---|---|
 | Templates | S | Save a tuning as a named template ("Cartoons", "Home video on the big TV", "Gentle for kids"), apply it to any video, share it as a small file. A few good ones built in. |
-| Glasses calibration wizard | M | Three test cards, two minutes, per glasses and screen. Removes ghosting properly. |
+| Glasses calibration wizard | built | `/calibrate`: lens colours, a lens check, ghost and brightness sliders, pick from a few versions; saved as a named profile with a share code. Not yet tried with real glasses (see Known gaps). |
+| Calibration page on the web | S | `calibrate.html` needs no server to calibrate and ends with a code, so it could be hosted as a static page and opened on any TV browser or phone. |
 | Scene timeline | L | A strip of the whole video with cuts marked: drag scene edges, click to sample, see which scenes are tuned. |
 | Before / after and wiggle | S | Flip between 2D and 3D, or wobble the two eyes to judge depth without glasses. |
 | Play the preview in the window | S | Play now opens your video player. Next: watch the preview right there, full screen. |
@@ -96,7 +98,7 @@ shipping it inside the installer.
 |---|---|---|
 | Command line | M | `pop3d render film.mkv --template big-tv` with the same per-scene engine, for scripts. |
 | Project files | S | Tuning saved next to the video as `film.pop3d.json`: portable, shareable, versionable. |
-| More formats | M | Top-bottom, 4K full side-by-side, amber-blue (ColorCode) anaglyph, spatial video for Apple Vision Pro. |
+| More formats | M | Top-bottom, 4K full side-by-side, spatial video for Apple Vision Pro. (Amber-blue glasses can be calibrated now; there is no built-in amber-blue profile.) |
 | Depth export | S | Save the depth video for use in editing or VFX tools. |
 | Keyframed settings | L | Strength and pop-out curves over time, not just per scene. |
 | Documented API | S | The local API written up so other tools can drive Pop 3D. |

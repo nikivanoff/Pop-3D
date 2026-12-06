@@ -23,15 +23,18 @@ Until v6 the project was called the "Make It 3D Drop Box" and its files were `ma
 | `pop3d.py` | Server (stdlib only, `ThreadingHTTPServer` on 127.0.0.1:8765), job queue + worker thread, render planning, audio mux, tuning store, embedded single-page UI (`PAGE`, HTML+CSS+JS incl. the JS stereo renderer and tuner). |
 | `pop3d_app.py` | The desktop app. Stage 1 (system Python, in the launcher's terminal) creates `app-env` with pywebview and re-launches itself with `--child` under `pythonw`, detached; stage 2 calls `pop3d.start()`, serves in a thread and shows the page in a pywebview window. Registers the `pop3d.APP` hooks (native file dialog, bring-to-front, quit, Start menu shortcut), adds dropped files by path, hides child console windows, confirms before closing during a render. Falls back to `pop3d.main()` (browser tab) if the window can't be set up. |
 | `pop3d_sample.py` | Runs in the make-it-3d venv. Decodes a short window before each sample time, runs convert3d's own depth pipeline (model loaded once), saves `<ms>.jpg` + `<ms>_depth.png`, finds the scene cut either side with ffmpeg `select='gt(scene,0.3)'` (±180 s), writes `samples.json`. Accumulates across calls; existing frames are skipped. |
-| `pop3d_run.py` | Runs convert3d.py with three runtime patches: (1) encoder gets `-an -sn`, no `-map 1:a?`, no `-shortest` → video-only output; (2) `--colors green-magenta` swaps in Dubois green/magenta matrices; (3) on Apple GPUs (MPS), `grid_sample` with border padding becomes a clamped grid with zero padding (same result with `align_corners=True`), since MPS has no border padding. |
+| `pop3d_run.py` | Runs convert3d.py with three runtime patches: (1) encoder gets `-an -sn`, no `-map 1:a?`, no `-shortest` → video-only output; (2) `--colors green-magenta` swaps in Dubois green/magenta matrices, or `--matrix-file <profile.json>` swaps in a glasses profile's; (3) on Apple GPUs (MPS), `grid_sample` with border padding becomes a clamped grid with zero padding (same result with `align_corners=True`), since MPS has no border padding. |
+| `pop3d_glasses.py` | Glasses profiles, stdlib only (the server and the converter's Python both import it): the calibration solver (`solve`, `suggest`), the two built-in profiles, `clean_profile`, the `profiles.json` store and the share code (`encode`/`decode`). |
+| `calibrate.html` | The glasses calibration page, served at `/calibrate`. One self-contained file: the same solver in JavaScript (`<script id="solver">`, kept in step with `pop3d_glasses.py`), the six steps, and import/export of share codes. Calibrating needs no API; it saves through `/api/profiles` only when that answers. |
 | `Pop 3D.bat` / `Pop 3D.command` | Windows / Mac launchers; they run `pop3d_app.py`. Dragging videos onto the .bat adds them without copying. |
 | `assets/` | `pop3d.svg` and the icon built from it by `dev/make_icon.mjs` (16 to 256 px in one `.ico`). |
 | `packaging/` | The Windows release: `build.ps1` (the whole build), `launcher.cs` (`Pop 3D.exe`), `pop3d.iss` (Inno Setup installer), `requirements.txt` (pinned window libraries). See "Windows release" below. |
 | `README.md` / `README.txt` | User guide (GitHub) / short plain-text version that travels with the files. |
-| `dev/` | `make_test_videos.sh`, `check_output.sh`, `parity_check.py`, `screenshots.mjs`, `make_icon.mjs`. |
+| `dev/` | `make_test_videos.sh`, `check_output.sh`, `parity_check.py`, `screenshots.mjs`, `make_icon.mjs`, `solver_test.py` (JS vs Python solver, share codes), `calibrate_shots.mjs` (walks the calibration flow at phone, 1080p and 4K sizes). |
 
 Runtime data (not in the repo): `%LOCALAPPDATA%\pop3d\` (Windows) or `~/.cache/pop3d/`:
 `uploads/` (copies of files dropped in browser mode), `samples/<filekey>_<model>/`, `tuning.json` (saved tuner settings),
+`profiles.json` (calibrated glasses, `{"v":1,"profiles":{id: profile}}`),
 `app-env/` (the app window's venv), `pop3d.log` (the windowless app's output),
 `converter/` (downloaded pinned make-it-3d if the Claude Code plugin isn't installed). On first run after the
 rename, `adopt_old_home` moves `make-it-3d\drop` to the new place. The converter's own venv/model live where
@@ -80,12 +83,14 @@ removes the real install's right-click entry and its *Installed apps* record. Th
 ## Architecture
 
 **Server/API** (all local-only; requests with a non-localhost Host or Origin get 403):
-- `GET /` page · `GET /api/state` · `GET /api/version`
+- `GET /` page · `GET /api/state` (includes `profiles`) · `GET /api/version`
+- `GET /calibrate` the calibration page · `GET /api/profiles` · `POST /api/profiles` (a profile, or `{"code": share code}`) · `POST /api/profiles/<id>/delete`
 - `PUT /api/upload?name=` raw body upload → file + auto-queued sample job
 - `POST /api/add-path` add a local file by path (used when a second launch hands files over)
 - `POST /api/jobs` render job · `POST /api/jobs/<id>/cancel`
 - `POST /api/files/<id>/samples {count|times, model}` · `GET /api/files/<id>/frames[/<ms>.jpg|_depth.png]`
-- `POST /api/files/<id>/tuning {preset, swap, base, scenes}` saves the tuner state; it comes back as `tuning` on the file in `/api/state`
+- `POST /api/jobs` takes `profile` (a profile id) alongside `preset`
+- `POST /api/files/<id>/tuning {preset, profile?, swap, base, scenes}` saves the tuner state; it comes back as `tuning` on the file in `/api/state`
 - `POST /api/files/<id>/remove` · `POST /api/open-folder` · `POST /api/shutdown` (refused while rendering)
 - `GET /api/download/<job>` · `POST /api/jobs/<id>/play` · `POST /api/jobs/<id>/reveal` (open in the default player / show in the file manager; when a Mac has no player for the file, the play reply carries a `note` and `then: "reveal"`: the page shows the note, then asks for the reveal, so Finder doesn't cover the message)
 - `GET /api/files/<id>/thumb` a sample frame for the card
@@ -110,18 +115,40 @@ video codec / size / fps / HDR / VFR flags, audio tracks (codec, profile, channe
    Output is **.mkv** if any audio codec isn't MP4-safe (aac/ac3/eac3/mp3/alac); MKV also keeps
    subtitles and gets a `stereo_mode` tag for SBS. Copy failure falls back to AAC automatically.
 6. Output names follow player conventions: `_3D_anaglyph`, `_3D_anaglyph_GM`, `.3D.HSBS`, `_3D_LRF_Full_SBS`; `_preview` for previews.
+   A calibrated profile renders as preset `glasses` plus `--matrix-file` and is named `_3D_anaglyph_<profile id>`.
+   The matrices go into a hidden `.<output>.glasses.json` next to the output when the job starts and are deleted when it ends;
+   the job keeps the profile it was queued with, so deleting or re-saving glasses later doesn't change it.
 
 **Tuner (browser):** loads sample jpg + depth png, renders anaglyph in JS (`renderStereo`), which mirrors
 convert3d: square max-filter edge dilation, disparity = strength% × W × (depth − pop), z-ordered forward
 splat at 2× horizontal supersampling, hole fill by backward warp of the horizontally eroded disparity,
 Dubois matrices in linear light. Frames are downscaled to 1280 wide (edge px scaled to match).
 Settings scope: "Whole video" vs "This scene only" (scene span from `samples.json`). Swap eyes is global.
-Glasses switch (red-cyan / green-magenta) sets the card's preset. Tuning state lives in page memory (`TUNE`)
+The glasses list (every profile) sets the card's choice: `glasses` and `glasses_gm` for the built-ins,
+`glasses:<id>` for a saved profile (sent to the server as `preset: "glasses", profile: id`). The renderer takes the
+profile's `ML`/`MR` directly. "Calibrate new glasses" puts the current frame's two eye views in `sessionStorage`
+(`pop3d.calib`) so the calibration page's last step shows the user's own video; when it saves it links back with
+`#glasses=<id>&file=<fid>` and that card switches to the new glasses. Tuning state lives in page memory (`TUNE`)
 and is saved to the server 400 ms after each change (`saveTune`), restored by `restoreTuning` on load.
 
 **File identity** (`file_key`): sha1 of path + size + mtime, or original name + size for dropped copies (their
 path is random). It keys both `tuning.json` and the samples folder, so tuning and sample frames survive a
 reload, a restart and re-adding the same video. A file with saved frames is not re-sampled on add.
+
+**Glasses calibration** (`calibrate.html`, maths in `pop3d_glasses.py`). Steps: lens colour per eye → per eye, the grey
+step (of 8, each ~2.5× the light of the last) matching a pure R, G and B patch, which gives relative transmissions
+t = (lin(grey) / luma weight of that colour) normalised to the brightest → ghost slider per eye (LEFT drawn only in the left
+picture, RIGHT only in the right) → balance slider on a white card → pick among "yours", "brighter" (half the balance),
+"more even" (more balance) and the nearest built-in (either eye order) on the tuner's frame or a procedural scene → name and save.
+Skipping the lens check uses typical values for the chosen colours. The sliders start at `suggest()`'s prediction from t.
+Solver: `C_eye = X·diag(t_eye)`, `P = (C_LᵀC_L + C_RᵀC_R + λI)⁻¹`, `ML = P·C_Lᵀ·X`, `MR = P·C_Rᵀ·X` (λ = 1e-3, raised ×4 while
+any entry exceeds 3, which happens only for lenses too alike to separate); each output row of [ML MR] scaled to sum to 1
+(Dubois's matrices nearly do) or zeroed if neither lens passes that colour; ghost cancel `MR -= kL·(ML·1)·yᵀ`,
+`ML -= kR·(MR·1)·yᵀ` (y = luminance row); balance b scales the brighter eye's matrix by 1−|b|. Values outside 0..1 are
+clipped by the existing pack step. Profiles store `t`, `ghost`, `balance` and the chosen `ML`/`MR` (3 dp); renders use
+`ML`/`MR` only. Share code = base64url of the compact profile JSON; a link `…/calibrate#profile=<code>` (or `/#profile=`)
+opens the import step. Idealised red-cyan lenses give matrices with cosine 0.99 to Dubois's; red/green lenses give near-zero
+blue rows, as they must. **Nothing here has been judged through real glasses.**
 
 **Version handoff:** `VERSION` (currently "10") is served at `/api/version`. On start, if the port is busy:
 same version → hand files over and open the page; older → `POST /api/shutdown`; if that's unsupported
@@ -153,6 +180,8 @@ running app window comes forward; `/api/shutdown` closes the app window as well 
 cd dev && bash make_test_videos.sh        # writes dev/testvids/: scenes.mkv, click.mkv, click.mp4
 python pop3d.py --no-browser --port 8766  # a second copy next to the one you use; set POP3D_HOME to keep its data apart
 bash dev/check_output.sh <output files>   # frame count, streams, where the first audio click lands
+python dev/solver_test.py                 # glasses solver: JavaScript vs Python, share codes (needs Node)
+node dev/calibrate_shots.mjs http://127.0.0.1:8766/ <outdir>   # walk the calibration flow at 3 sizes, with pictures
 node dev/screenshots.mjs http://127.0.0.1:8766/   # retake the README screenshots
 ```
 
@@ -171,6 +200,23 @@ Windows 11, NVIDIA RTX 5060 laptop GPU, real VDA/convert3d (December 2026):
   its video over and exits, a green-magenta preview renders correctly from the windowless app, a shutdown
   request closes window and process.
 - Version handoff on Windows: a v3 copy is replaced; a same-version copy is detected.
+
+Glasses profiles (v10), same Windows machine, `dev/testvids/scenes.mkv` (December 2026):
+
+- Built-ins unchanged: 2 s renders at a scene cut with `main`'s `pop3d_run.py` and this one, `--colors red-cyan` and
+  `--colors green-magenta`: **all 48 decoded frames identical** (framemd5). `build_job` on `main` and here gives the same
+  output names and converter arguments for every built-in preset, preview and full. `--matrix-file` holding the red-cyan
+  matrices also gives frames identical to `--colors red-cyan`.
+- A calibrated test profile renders a preview end to end: `scenes_preview_3D_anaglyph_red-green-test-tv.mkv`,
+  72/72 frames, click in place, no matrix file left behind.
+- `dev/parity_check.py`, tuner vs convert3d on one sample frame: red-cyan 0.197/255, green-magenta 0.218/255, the test
+  profile 0.186/255 mean abs diff, 0% of pixels off by more than 10.
+- `dev/solver_test.py`: JS and Python solvers agree to 3e-14 over 3,049 cases; share codes round-trip both ways.
+- `dev/calibrate_shots.mjs`: the whole flow at 390×844 (phone), 1920×1080 and 3840×2160, every step fits with no
+  scrolling and no button under 38 px; saved into the app at each size. Also driven inside the pywebview window:
+  saves to the app, full screen on and off, Close returns to the main page.
+- Old `tuning.json` entries (no `profile`) load unchanged.
+- Not tested: how any of it looks through glasses (needs a person), touch input on a real phone, casting to a TV.
 
 Mac Studio (M4 Max), macOS 26, Apple's own Python 3.9, PyTorch on the Apple GPU (December 2026):
 
