@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Calibrate your 3D glasses · Pop 3D</title>
+<!--
+  Pop 3D glasses calibration. One self-contained file: no network requests are needed to calibrate, and it
+  ends with a share code. Served by Pop 3D at /calibrate, where it can also save straight into the app
+  (it looks for /api/profiles and carries on without it). It can equally be opened from any web host or disk.
+-->
+<style>
+:root{--bg:#0f0e0c;--panel:#191713;--panel2:#221f1a;--line:#322d25;--ink:#f3ecdc;--muted:#a59b8a;--gold:#f5c518;--red:#ff4d3d;--cyan:#19d3ff;--ok:#74d394;--bad:#ff8a6b}
+*{box-sizing:border-box}
+html{background:var(--bg);font-size:clamp(16px,.9vw + .9vh,48px)}
+body{margin:0;font:1rem/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink);height:100vh;height:100dvh;display:flex;flex-direction:column}
+header{flex:none;display:flex;align-items:center;gap:.7rem;padding:.55rem .9rem;border-bottom:1px solid var(--line)}
+.brand{font-weight:900;font-size:1.1rem;letter-spacing:.16em;color:#fff;text-shadow:-2px 0 var(--red),2px 0 var(--cyan);white-space:nowrap}
+#where{color:var(--muted);font-size:.85rem;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#prog{flex:none;height:.25rem;background:var(--panel2)}#prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--red),var(--gold),var(--cyan));transition:width .2s}
+main{flex:1;min-height:0;display:flex;flex-direction:column;gap:.7rem;padding:.9rem;width:100%;max-width:74rem;margin:0 auto;overflow:auto}
+h1{margin:0;font-size:1.45rem;line-height:1.2;letter-spacing:-.01em}
+p{margin:0;color:var(--muted)}p b,li b{color:var(--ink)}
+ul{margin:0;padding-left:1.2rem;color:var(--muted)}li{margin:.25rem 0}
+button,.btn{font:inherit;font-weight:650;border-radius:.7rem;padding:.7rem 1.1rem;min-height:3rem;border:1px solid var(--line);background:var(--panel2);cursor:pointer;color:var(--ink);text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:.5rem;text-align:center}
+button:hover,.btn:hover{border-color:#5a5245;background:#2b2721}
+button:focus-visible,.btn:focus-visible,input:focus-visible,textarea:focus-visible{outline:.15rem solid var(--cyan);outline-offset:.12rem}
+button.go{background:var(--gold);color:#16130f;border-color:var(--gold)}button.go:hover{background:#ffd640}
+button.small,.btn.small{min-height:2.4rem;padding:.35rem .8rem;font-size:.85rem}
+button.link{border:0;background:none;color:var(--muted);text-decoration:underline;min-height:2.4rem;padding:.3rem}
+button:disabled{opacity:.45;cursor:default}
+nav{flex:none;display:flex;gap:.6rem;align-items:center;flex-wrap:wrap}nav .sp{flex:1}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:.9rem;padding:.9rem}
+.note{background:#2a2414;border:1px solid #5c4d17;border-radius:.7rem;padding:.6rem .8rem;color:#e9dcae;font-size:.9rem}
+.err{color:var(--bad)}.ok{color:var(--ok)}
+/* lens swatches */
+.sw{display:grid;grid-template-columns:repeat(auto-fit,minmax(7.2rem,1fr));gap:.6rem}
+.sw button{flex-direction:column;padding:.7rem .4rem;min-height:6rem}
+.sw i{width:3.2rem;height:2.2rem;border-radius:.6rem;border:1px solid rgba(255,255,255,.25);display:block}
+.sw button.on{border-color:var(--gold);box-shadow:0 0 0 .12rem var(--gold) inset}
+/* the pattern area */
+.stage{flex:1;min-height:9rem;display:flex;align-items:center;justify-content:center;background:#000;border-radius:.7rem;overflow:hidden;position:relative}
+.stage canvas{width:100%;height:100%;object-fit:contain;display:block}
+.field{flex:1;min-height:14rem;border-radius:.7rem;display:grid;grid-template-columns:repeat(4,1fr);gap:7%;padding:6%}
+@media (orientation:portrait){.field{grid-template-columns:repeat(2,1fr);gap:6%}}
+.field button{border:0;border-radius:.5rem;min-height:0;padding:0}
+.field button.on{outline:.2rem solid var(--gold);outline-offset:.2rem}
+.slide{display:flex;align-items:center;gap:.6rem}
+.slide input{flex:1;accent-color:var(--gold);height:2.6rem;min-width:0}
+.slide span{color:var(--muted);font-size:.8rem;max-width:7rem}.slide span:last-child{text-align:right}
+.slide button{min-width:3rem;padding:.4rem}
+.cands{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.5rem}
+.cands button{flex-direction:column;gap:.1rem;padding:.5rem}.cands button small{color:var(--muted);font-weight:400;font-size:.75rem}
+.cands button.on{border-color:var(--gold);background:var(--gold);color:#16130f}.cands button.on small{color:#4a3f10}
+label.f{display:block;color:var(--muted);font-size:.9rem}
+input[type=text],textarea{display:block;width:100%;margin-top:.3rem;padding:.7rem .8rem;border-radius:.6rem;border:1px solid var(--line);background:#0a0908;color:var(--ink);font:inherit}
+textarea{font-family:ui-monospace,Consolas,monospace;font-size:.8rem;min-height:5.5rem;word-break:break-all;resize:vertical}
+.rows{display:flex;flex-direction:column;gap:.5rem}
+.rowi{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}.rowi .n{flex:1;min-width:9rem}.rowi .n small{display:block;color:var(--muted)}
+.dots{display:inline-flex;gap:.25rem;vertical-align:middle}.dots i{width:1rem;height:1rem;border-radius:50%;border:1px solid rgba(255,255,255,.3);display:inline-block}
+</style></head><body>
+<header><span class="brand">POP 3D</span><span id="where">Glasses calibration</span>
+<button class="small" id="full">Full screen</button><a class="btn small" id="close" href="/" hidden>Close</a></header>
+<div id="prog"><i></i></div>
+<main id="main"></main>
+
+<script id="solver">
+/* The solver: measured lens transmissions -> the two colour matrices. The same steps, in the same order, as
+   solve() and suggest() in pop3d_glasses.py (the comments there explain the maths); dev/solver_test.py
+   runs both and checks that they agree. Keep the two in step. */
+const P3G=(()=>{
+  const X=[[0.4124,0.3576,0.1805],[0.2126,0.7152,0.0722],[0.0193,0.1192,0.9505]], LUMA=X[1];
+  const LAMBDA=1e-3, ENTRY_MAX=3, ROW_MIN=0.02;
+  const LENS_T={red:[0.9,0.05,0.02],green:[0.05,0.8,0.05],magenta:[0.85,0.05,0.8],cyan:[0.05,0.8,0.85],blue:[0.02,0.08,0.85],amber:[0.9,0.75,0.03],other:[0.6,0.6,0.6]};
+  const BUILTIN={
+    "red-cyan":{name:"Red-cyan glasses",ML:[[0.456,0.500,0.176],[-0.040,-0.038,-0.016],[-0.015,-0.021,-0.005]],MR:[[-0.043,-0.088,-0.002],[0.378,0.734,-0.018],[-0.072,-0.113,1.226]]},
+    "green-magenta":{name:"Green-magenta glasses",ML:[[-0.062,-0.158,-0.039],[0.284,0.668,0.143],[-0.015,-0.027,0.021]],MR:[[0.529,0.705,0.024],[-0.016,-0.015,-0.065],[0.009,0.075,0.937]]}};
+  const sum=v=>{let s=0;for(let i=0;i<v.length;i++)s+=v[i];return s};
+  const mul=(a,b)=>[0,1,2].map(i=>[0,1,2].map(j=>{let s=0;for(let k=0;k<3;k++)s+=a[i][k]*b[k][j];return s}));
+  const tr=a=>[0,1,2].map(i=>[0,1,2].map(j=>a[j][i]));
+  function inv(m){const [a,b,c]=m[0],[d,e,f]=m[1],[g,h,i]=m[2];
+    const co=[[e*i-f*h,c*h-b*i,b*f-c*e],[f*g-d*i,a*i-c*g,c*d-a*f],[d*h-e*g,b*g-a*h,a*e-b*d]];
+    const det=a*co[0][0]+b*co[1][0]+c*co[2][0];return co.map(r=>r.map(v=>v/det))}
+  const lens=t=>[0,1,2].map(i=>[0,1,2].map(j=>X[i][j]*t[j]));
+  const white=m=>m.map(sum);
+  const lumaSeen=(c,w)=>{let s=0;for(let j=0;j<3;j++){let q=0;for(let k=0;k<3;k++)q+=c[j][k]*w[k];s+=LUMA[j]*q}return s/sum(LUMA)};
+  function base(tL,tR){
+    const cl=lens(tL),cr=lens(tR),clt=tr(cl),crt=tr(cr),a=mul(clt,cl),b=mul(crt,cr);
+    let lam=LAMBDA,ml,mr;
+    for(let n=0;n<12;n++){
+      const p=inv([0,1,2].map(i=>[0,1,2].map(j=>a[i][j]+b[i][j]+(i==j?lam:0))));
+      ml=mul(mul(p,clt),X);mr=mul(mul(p,crt),X);
+      for(let i=0;i<3;i++){const s=sum(ml[i])+sum(mr[i]),k=s>=ROW_MIN?1/s:0;ml[i]=ml[i].map(v=>v*k);mr[i]=mr[i].map(v=>v*k)}
+      let big=0;for(const row of ml.concat(mr))for(const v of row)if(Math.abs(v)>big)big=Math.abs(v);
+      if(big<=ENTRY_MAX)break;
+      lam*=4;
+    }
+    return {cl,cr,ml,mr};
+  }
+  function solve(tL,tR,ghost,balance){
+    ghost=ghost||[0,0];balance=balance||0;
+    const {ml,mr}=base(tL,tR),wl=white(ml),wr=white(mr),kl=ghost[0],kr=ghost[1];
+    const gl=balance<0?1+balance:1, gr=balance>0?1-balance:1;
+    return [ml.map((row,i)=>row.map((v,j)=>(v-kr*wr[i]*LUMA[j])*gl)), mr.map((row,i)=>row.map((v,j)=>(v-kl*wl[i]*LUMA[j])*gr))];
+  }
+  function suggest(tL,tR){
+    const {cl,cr,ml,mr}=base(tL,tR),wl=white(ml),wr=white(mr),yl=lumaSeen(cl,wl),yr=lumaSeen(cr,wr);
+    const kl=yl>1e-6?Math.min(0.5,Math.max(0,lumaSeen(cl,wr)/yl)):0, kr=yr>1e-6?Math.min(0.5,Math.max(0,lumaSeen(cr,wl)/yr)):0;
+    let b=0;if(yl>1e-6&&yr>1e-6)b=yr>yl?1-Math.sqrt(yl/yr):-(1-Math.sqrt(yr/yl));
+    return {ghost:[kl,kr],balance:b};
+  }
+  /* profiles and share codes (base64url of the compact JSON, matrices to 3 places) */
+  const r3=v=>{const x=Math.round(v*1000)/1000;return x===0?0:x}, r3v=v=>v.map(r3), r3m=m=>m.map(r3v);
+  const LENSES=Object.keys(LENS_T);
+  function clean(p){
+    const bad=()=>{throw new Error("That isn't a Pop 3D glasses profile.")};
+    const vec=(v,n,lo,hi)=>{if(!Array.isArray(v)||v.length!=n||v.some(x=>typeof x!="number"||!isFinite(x)||x<lo||x>hi))bad();return r3v(v)};
+    const mat=m=>{if(!Array.isArray(m)||m.length!=3)bad();return m.map(r=>vec(r,3,-8,8))};
+    if(!p||typeof p!="object"||(p.v!=null&&p.v!==1))bad();
+    const name=String(p.name||"").replace(/[\x00-\x1f\x7f<>]/g," ").replace(/\s+/g," ").trim().slice(0,60);if(!name)bad();
+    const lz=p.lens||{}, out={v:1,name,lens:{L:LENSES.includes(lz.L)?lz.L:"other",R:LENSES.includes(lz.R)?lz.R:"other"}};
+    if(p.t)out.t={L:vec(p.t.L,3,0,1),R:vec(p.t.R,3,0,1)};
+    out.ghost=vec(p.ghost||[0,0],2,0,1);out.balance=vec([p.balance||0],1,-1,1)[0];
+    if(p.ML||p.MR){out.ML=mat(p.ML);out.MR=mat(p.MR)}
+    else if(out.t){const M=solve(out.t.L,out.t.R,out.ghost,out.balance);out.ML=mat(M[0]);out.MR=mat(M[1])}
+    else bad();
+    out.screen=String(p.screen||"").replace(/[\x00-\x1f\x7f<>]/g," ").replace(/\s+/g," ").trim().slice(0,60);
+    out.created=/^\d{4}-\d{2}-\d{2}$/.test(p.created||"")?p.created:new Date().toLocaleDateString("sv");
+    return out;
+  }
+  function encode(p){const bytes=new TextEncoder().encode(JSON.stringify(clean(p)));let s="";for(const b of bytes)s+=String.fromCharCode(b);
+    return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"")}
+  function decode(code){
+    code=String(code||"").replace(/\s+/g,"").split("#profile=").pop();
+    if(!code||code.length>6000||!/^[A-Za-z0-9_\-]+=*$/.test(code))throw new Error("That doesn't look like a Pop 3D glasses code.");
+    let p;try{const s=atob(code.replace(/-/g,"+").replace(/_/g,"/").replace(/=+$/,""));p=JSON.parse(new TextDecoder().decode(Uint8Array.from(s,c=>c.charCodeAt(0))))}
+    catch(e){throw new Error("That doesn't look like a Pop 3D glasses code.")}
+    return clean(p);
+  }
+  return {X,LUMA,LENS_T,LENSES,BUILTIN,solve,suggest,clean,encode,decode,r3,r3v,r3m};
+})();
+if(typeof module!="undefined")module.exports=P3G;
+</script>
+
+<script>
+const $=s=>document.querySelector(s), esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const LENS_CSS={red:"#e0241b",green:"#1fb53a",magenta:"#d42bd0",cyan:"#19c9e6",blue:"#2440e0",amber:"#e0a11a",other:"linear-gradient(135deg,#777,#bbb)"};
+const EYE={L:"LEFT",R:"RIGHT"}, OTHER={L:"R",R:"L"}, COLS=["red","green","blue"], COL_CSS=["#f00","#0f0","#00f"];
+const GREY=[0,36,73,109,146,182,219,255];   // the 8 grey steps (sRGB), even to the eye
+const toLin=c=>{const x=c/255;return x<=0.04045?x/12.92:Math.pow((x+0.055)/1.055,2.4)};
+const q=new URLSearchParams(location.search);
+const S={i:0,lens:{L:null,R:null},g:{L:[null,null,null],R:[null,null,null]},skip:false,ghost:[0,0],balance:0,seeded:false,
+  pick:0,name:"",screen:"",app:false,saved:[],file:q.get("file")||"",frames:null,done:null,imp:null,msg:""};
+
+/* ---------- what was measured ---------- */
+function measured(e){return S.g[e].every(v=>v!=null)}
+function tOf(e){ // a lens's transmission: from the grey matches, or typical values for its colour
+  const seed=P3G.LENS_T[S.lens[e]||"other"];
+  if(S.skip||!measured(e))return seed.slice();
+  const raw=S.g[e].map((g,c)=>toLin(GREY[g])/P3G.LUMA[c]), m=Math.max(...raw);
+  return m>0?P3G.r3v(raw.map(v=>v/m)):seed.slice();
+}
+const tvals=()=>({L:tOf("L"),R:tOf("R")});
+function mats(){const t=tvals();return P3G.solve(t.L,t.R,S.ghost,S.balance)}
+function seedSliders(){if(S.seeded)return;S.seeded=true;const t=tvals(),s=P3G.suggest(t.L,t.R);
+  S.ghost=s.ghost.map(v=>Math.round(v*200)/200);S.balance=Math.round(s.balance*100)/100}
+const noBlue=()=>["L","R"].every(e=>["red","green","amber"].includes(S.lens[e]));
+const lensName=()=>`${S.lens.L||"other"}/${S.lens.R||"other"}`;
+
+/* ---------- drawing: left and right pictures -> one anaglyph picture ---------- */
+const CW=960,CHT=540;
+const LIN=new Float32Array(256);for(let i=0;i<256;i++)LIN[i]=toLin(i);
+const SRGB=new Uint8ClampedArray(4097);for(let i=0;i<=4096;i++){const x=i/4096;SRGB[i]=Math.round(255*(x<=0.0031308?x*12.92:1.055*Math.pow(x,1/2.4)-0.055))}
+const enc=v=>SRGB[(v<0?0:v>1?1:v)*4096|0];
+function blank(){const c=document.createElement("canvas");c.width=CW;c.height=CHT;return c}
+function pack(L,R,M,cv){ // L, R: canvases of the same size; M: [ML, MR]
+  const W=L.width,H=L.height,a=L.getContext("2d").getImageData(0,0,W,H).data,b=R.getContext("2d").getImageData(0,0,W,H).data;
+  cv.width=W;cv.height=H;const ctx=cv.getContext("2d"),img=ctx.createImageData(W,H),o=img.data,[A,B]=M;
+  for(let i=0;i<W*H*4;i+=4){const l0=LIN[a[i]],l1=LIN[a[i+1]],l2=LIN[a[i+2]],r0=LIN[b[i]],r1=LIN[b[i+1]],r2=LIN[b[i+2]];
+    o[i]=enc(A[0][0]*l0+A[0][1]*l1+A[0][2]*l2+B[0][0]*r0+B[0][1]*r1+B[0][2]*r2);
+    o[i+1]=enc(A[1][0]*l0+A[1][1]*l1+A[1][2]*l2+B[1][0]*r0+B[1][1]*r1+B[1][2]*r2);
+    o[i+2]=enc(A[2][0]*l0+A[2][1]*l1+A[2][2]*l2+B[2][0]*r0+B[2][1]*r1+B[2][2]*r2);o[i+3]=255}
+  ctx.putImageData(img,0,0);
+}
+function words(top,bottom){ // a grey card with a word in each half; "" leaves that half empty
+  const c=blank(),x=c.getContext("2d");x.fillStyle="#7c7c7c";x.fillRect(0,0,CW,CHT);
+  x.fillStyle="#fff";x.textAlign="center";x.textBaseline="middle";x.font="900 150px system-ui,Arial,sans-serif";
+  if(top)x.fillText(top,CW/2,CHT*.28);if(bottom)x.fillText(bottom,CW/2,CHT*.74);return c}
+function greyCard(){const c=blank(),x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,CW,CHT);
+  for(let i=0;i<8;i++){x.fillStyle=`rgb(${GREY[7-i]},${GREY[7-i]},${GREY[7-i]})`;x.fillRect(60+i*105,CHT*.62,105,110)}
+  x.fillStyle="#222";x.textAlign="center";x.font="700 44px system-ui,Arial,sans-serif";x.fillText("Wink one eye, then the other",CW/2,CHT*.3);
+  x.font="400 30px system-ui,Arial,sans-serif";x.fillText("Does this white card look equally bright to both?",CW/2,CHT*.3+56);return c}
+/* A made-up 3D scene, drawn once for each eye. d is depth in % of the width: below 0 is behind the screen. */
+function scene(eye){
+  const c=blank(),x=c.getContext("2d"),W=CW,H=CHT,sh=d=>eye*d*W/200,hz=H*.56;
+  let g=x.createLinearGradient(0,0,0,hz);g.addColorStop(0,"#2c5fb3");g.addColorStop(1,"#cfe3f5");x.fillStyle=g;x.fillRect(0,0,W,hz);
+  x.fillStyle="#fff3b0";x.beginPath();x.arc(W*.8+sh(-1.6),H*.16,34,0,7);x.fill();
+  const ridge=(d,col,base,amp,f,ph)=>{x.fillStyle=col;x.beginPath();x.moveTo(-40,hz+2);
+    for(let i=-40;i<=W+40;i+=8)x.lineTo(i+sh(d),base-amp*(.55+.45*Math.sin(i*f+ph))*(.6+.4*Math.sin(i*f*2.7+ph*2)));x.lineTo(W+40,hz+2);x.fill()};
+  ridge(-1.4,"#8fa3c4",hz-10,95,.011,1);ridge(-1.1,"#5f8a63",hz,62,.017,4);ridge(-.8,"#3f6f45",hz+2,34,.031,2);
+  for(let r=0;r<26;r++){const f0=r/26,f1=(r+1)/26,y0=hz+(H-hz)*f0*f0,y1=hz+(H-hz)*f1*f1,d=-.7+2.1*f0,w=26+170*f0;
+    for(let k=-1;k<W/w+2;k++){x.fillStyle=(k+r)%2?"#b9a27a":"#7d6a4c";x.fillRect(W/2+(k-Math.ceil(W/w/2))*w+sh(d),y0,w+1,y1-y0+1)}}
+  const ball=(cx,cy,r,d,col)=>{const px=cx+sh(d);x.fillStyle="rgba(0,0,0,.28)";x.beginPath();x.ellipse(px,cy+r*.95,r*.9,r*.22,0,0,7);x.fill();
+    const gr=x.createRadialGradient(px-r*.35,cy-r*.4,r*.1,px,cy,r);gr.addColorStop(0,"#fff");gr.addColorStop(.25,col);gr.addColorStop(1,"#111");x.fillStyle=gr;x.beginPath();x.arc(px,cy,r,0,7);x.fill()};
+  ball(W*.16,hz+40,30,-.3,"#d93a2b");ball(W*.36,hz+52,34,-.1,"#2faa46");ball(W*.57,hz+46,32,-.2,"#2f55d6");ball(W*.76,hz+60,36,0,"#e6c229");
+  ball(W*.27,H*.80,56,.7,"#e8b89a");ball(W*.72,H*.83,62,.9,"#f2f2f2");ball(W*.49,H*.76,46,.5,"#8a8a8a");
+  x.font="900 92px system-ui,Arial,sans-serif";x.textAlign="center";x.textBaseline="middle";
+  x.fillStyle="rgba(0,0,0,.35)";x.fillText("POP 3D",W/2+sh(1.5)+4,H*.33+5);x.fillStyle="#fff";x.fillText("POP 3D",W/2+sh(1.5),H*.33);
+  return c;
+}
+let SCENE=null;
+function loadScene(){ // the tuner hands over the frame it was showing (two pictures, one per eye); otherwise the made-up scene
+  if(SCENE)return Promise.resolve(SCENE);
+  const made=()=>(SCENE={L:scene(1),R:scene(-1),real:false});
+  let f=null;try{f=JSON.parse(sessionStorage.getItem("pop3d.calib")||"null")}catch(e){}
+  if(!f||!f.L||!f.R)return Promise.resolve(made());
+  const one=src=>new Promise((res,rej)=>{const im=new Image();im.onload=()=>{const c=document.createElement("canvas");c.width=im.width;c.height=im.height;c.getContext("2d").drawImage(im,0,0);res(c)};im.onerror=rej;im.src=src});
+  return Promise.all([one(f.L),one(f.R)]).then(([L,R])=>(SCENE={L,R,real:true})).catch(made);
+}
+
+/* ---------- the screens ---------- */
+const STEPS=[]; // {id, n (step number shown), title, draw(main), ok()}
+const step=(id,n,title,draw,ok)=>STEPS.push({id,n,title,draw,ok});
+const cap=s=>s.charAt(0).toUpperCase()+s.slice(1);
+function slider(id,min,max,stepv,val,left,right){return `<div class="slide"><span>${left}</span><button data-nudge="-1" aria-label="A little less">−</button>
+  <input type="range" id="${id}" min="${min}" max="${max}" step="${stepv}" value="${val}" aria-label="${esc(left)} to ${esc(right)}"><button data-nudge="1" aria-label="A little more">+</button><span>${right}</span></div>`}
+function wire(id,set,redraw){const el=$("#"+id);el.oninput=()=>{set(+el.value);redraw()};
+  document.querySelectorAll("[data-nudge]").forEach(b=>b.onclick=()=>{el.value=+el.value+(+b.dataset.nudge)*(+el.step);el.oninput()})}
+
+step("where",0,"Glasses calibration",m=>{
+  m.innerHTML=`<h1>Tune Pop 3D to your glasses and this screen</h1>
+  <p><b>Open this on the screen you'll watch on, or cast it there.</b> Calibrating on a different screen still works, it's just tuned for that screen.</p>
+  <ul><li>Any two-colour 3D glasses: red-cyan, green-magenta, red-green, amber-blue, or an odd pair.</li>
+  <li>Set the screen the way you watch films (same picture mode and brightness) and sit where you usually sit.</li>
+  <li>It takes a few minutes: a handful of taps and three sliders. You judge everything by eye, with the glasses on.</li></ul>
+  <nav><button class="go" id="start">Start</button><button id="full2">Full screen</button><button id="paste">I have a glasses code</button></nav>
+  <div id="savedbox"></div>`;
+  $("#start").onclick=()=>go(1);$("#paste").onclick=()=>goto("import");
+  $("#full2").hidden=!canFull();$("#full2").onclick=toggleFull;drawSaved()});
+
+function lensStep(e,n){step("lens"+e,n,"Which eye has which lens?",m=>{
+  m.innerHTML=`<h1>What colour is the lens over your <u>${EYE[e]}</u> eye?</h1><p>Put the glasses on the way you wear them, then take a look. Pick the closest colour.</p>
+  <div class="sw">${P3G.LENSES.map(k=>`<button data-k="${k}" class="${S.lens[e]==k?"on":""}"><i style="background:${LENS_CSS[k]}"></i>${k=="other"?"Something else":cap(k)}</button>`).join("")}</div>`;
+  m.querySelectorAll(".sw button").forEach(b=>b.onclick=()=>{S.lens[e]=b.dataset.k;S.seeded=false;if(!S.done)S.name="";go(1)})},()=>!!S.lens[e])}
+lensStep("L",1);lensStep("R",1);
+function lensNotes(){
+  return noBlue()?`<div class="note">${cap(S.lens.L)} and ${S.lens.R} lenses both block blue, so full colour isn't physically possible with these glasses. Calibration makes the picture clean and evenly bright, close to black-and-white.</div>`
+    :S.lens.L==S.lens.R&&S.lens.L!="other"?`<div class="note">Both lenses the same colour can't keep the two eyes' pictures apart. Go back and check which colour each one is.</div>`:""}
+
+step("measure",2,"What each lens lets through",m=>{
+  m.innerHTML=`<h1>Next: what each lens lets through</h1>
+  <p>You'll see a red, a green and a blue screen with grey squares on it, once for each eye. Each time, tap the grey square that looks <b>as bright as the colour around it</b>.</p>
+  <ul><li>Look through <b>one lens at a time</b>: close or cover the other eye.</li><li>If the colour looks black through the lens, tap the black square.</li><li>Don't think too hard. The nearest match is fine.</li></ul>
+  ${lensNotes()}
+  <nav><button class="go" id="mgo">Start measuring</button><button id="mskip">Skip: use typical ${esc(lensName())} values</button></nav>`;
+  $("#mgo").onclick=()=>{S.skip=false;S.seeded=false;go(1)};$("#mskip").onclick=()=>{S.skip=true;S.seeded=false;goto("ghostL")}});
+
+for(const e of ["L","R"])for(let c=0;c<3;c++)step("m"+e+c,2,"What each lens lets through",m=>{
+  m.innerHTML=`<h1>Close your ${EYE[OTHER[e]]} eye. Which grey is as bright as the ${COLS[c]}?</h1>
+  <p>Look through the <b>${EYE[e].toLowerCase()} lens</b> only (${e=="L"?c+1:c+4} of 6). If the ${COLS[c]} looks black, tap the black square.</p>
+  <div class="field" style="background:${COL_CSS[c]}">${GREY.map((v,k)=>`<button data-k="${k}" class="${S.g[e][c]===k?"on":""}" style="background:rgb(${v},${v},${v})" aria-label="${k==0?"Black: I can't see the colour":"Grey "+k+" of 7"}"></button>`).join("")}</div>`;
+  m.querySelectorAll(".field button").forEach(b=>b.onclick=()=>{S.g[e][c]=+b.dataset.k;S.seeded=false;b.classList.add("on");setTimeout(()=>go(1),140)})},()=>S.g[e][c]!=null);
+
+for(const e of ["L","R"])step("ghost"+e,3,"Ghost test",m=>{
+  seedSliders();const o=OTHER[e],k=e=="L"?0:1;
+  m.innerHTML=`<h1>Close your ${EYE[o]} eye. Slide until the word ${EYE[o]} fades away.</h1>
+  <p>Through the <b>${EYE[e].toLowerCase()} lens</b> you should see only the word ${EYE[e]}. A faint ${EYE[o]} is the other eye's picture leaking through (ghosting). Too far and it turns into a dark shadow: stop where it is least visible.</p>
+  <div class="stage"><canvas id="cv"></canvas></div>
+  ${slider("gh",0,0.5,0.005,S.ghost[k],"none","more")}`;
+  const L=words("LEFT",""),R=words("","RIGHT"),draw=()=>pack(L,R,mats(),$("#cv"));
+  wire("gh",v=>S.ghost[k]=v,draw);draw()});
+
+step("balance",4,"Brightness balance",m=>{
+  seedSliders();
+  m.innerHTML=`<h1>Wink each eye in turn. Slide toward the eye that looks brighter.</h1>
+  <p>Stop when the white card looks about equally bright to both eyes. Evening them out dims the brighter eye, so the whole picture gets darker: <b>close is good enough</b>.</p>
+  <div class="stage"><canvas id="cv"></canvas></div>
+  ${slider("bal",-0.9,0.9,0.01,S.balance,"left eye brighter","right eye brighter")}`;
+  const c=greyCard(),draw=()=>pack(c,c,mats(),$("#cv"));wire("bal",v=>S.balance=v,draw);draw()});
+
+let CANDS=[];
+function candidates(){
+  const t=tvals(),out=[],same=(a,b)=>JSON.stringify(a)==JSON.stringify(b);
+  const add=(label,sub,ghost,balance,M)=>{M=[P3G.r3m(M[0]),P3G.r3m(M[1])];if(!out.some(o=>same(o.M,M)))out.push({label,sub,ghost,balance,M})};
+  const b=S.balance,dir=Math.sign(b)||Math.sign(P3G.suggest(t.L,t.R).balance)||1,more=Math.max(-.9,Math.min(.9,b+dir*.2));
+  add("Yours","as you set it",S.ghost,b,P3G.solve(t.L,t.R,S.ghost,b));
+  add("Brighter","less evening-out",S.ghost,b/2,P3G.solve(t.L,t.R,S.ghost,b/2));
+  add("More even","a little darker",S.ghost,more,P3G.solve(t.L,t.R,S.ghost,more));
+  // the built-in matrices nearest to the solver's answer (either way round), to compare against
+  const plain=P3G.solve(t.L,t.R),flat=M=>M[0].concat(M[1]).flat(),cos=(a,b)=>{let s=0,x=0,y=0;for(let i=0;i<a.length;i++){s+=a[i]*b[i];x+=a[i]*a[i];y+=b[i]*b[i]}return s/Math.sqrt(x*y||1)};
+  let best=null;for(const id in P3G.BUILTIN)for(const sw of [false,true]){const B=P3G.BUILTIN[id],M=sw?[B.MR,B.ML]:[B.ML,B.MR],c=cos(flat(plain),flat(M));if(!best||c>best.c)best={c,id,sw,M}}
+  add("Built-in "+best.id,best.sw?"standard, eyes swapped":"standard, not tuned to you",[0,0],0,best.M);
+  return out;
+}
+step("pick",5,"Pick the best",m=>{
+  CANDS=candidates();if(S.pick>=CANDS.length)S.pick=0;
+  m.innerHTML=`<h1>Both eyes open. Which version looks best?</h1><p id="pickp">Look for clean edges with no double image, and a picture that feels evenly bright. Tap to switch between them.</p>
+  <div class="stage"><canvas id="cv"></canvas></div>
+  <div class="cands">${CANDS.map((c,i)=>`<button data-i="${i}" class="${i==S.pick?"on":""}"><span>${String.fromCharCode(65+i)} · ${esc(c.label)}</span><small>${esc(c.sub)}</small></button>`).join("")}</div>`;
+  const show=()=>loadScene().then(sc=>{if(!$("#cv"))return;pack(sc.L,sc.R,CANDS[S.pick].M,$("#cv"));
+    if(!sc.real)$("#pickp").textContent="A made-up test scene: the balls should sit at different depths and POP 3D should float in front of the screen. Look for clean edges with no double image. Tap to switch."});
+  m.querySelectorAll(".cands button").forEach(b=>b.onclick=()=>{S.pick=+b.dataset.i;m.querySelectorAll(".cands button").forEach(x=>x.classList.toggle("on",x==b));show()});show()});
+
+function profile(){const c=CANDS[S.pick]||candidates()[0],t=tvals();
+  return P3G.clean({v:1,name:S.name,lens:{L:S.lens.L||"other",R:S.lens.R||"other"},t:{L:t.L,R:t.R},ghost:c.ghost,balance:c.balance,ML:c.M[0],MR:c.M[1],screen:S.screen,created:new Date().toLocaleDateString("sv")})}
+step("save",6,"Name and save",m=>{
+  if(!S.name)S.name=cap(lensName())+" glasses";
+  m.innerHTML=`<h1>Name these glasses</h1><p>One profile fits one pair of glasses on one screen. Name it so you'll recognise it, for example "Red/green on living-room TV".</p>
+  <label class="f">Name<input type="text" id="pname" maxlength="60" value="${esc(S.name)}"></label>
+  <label class="f">Screen (optional)<input type="text" id="pscreen" maxlength="60" placeholder="e.g. living-room TV" value="${esc(S.screen)}"></label>
+  <p class="err" id="perr"></p>
+  <nav><button class="go" id="psave">${S.app?"Save in Pop 3D":"Get my glasses code"}</button></nav>`;
+  $("#pname").oninput=e=>S.name=e.target.value;$("#pscreen").oninput=e=>S.screen=e.target.value;
+  $("#psave").onclick=async()=>{let p;try{p=profile()}catch(e){$("#perr").textContent="Give the glasses a name.";return}
+    S.done={p,code:P3G.encode(p),id:null,err:""};
+    if(S.app){try{const r=await fetch("/api/profiles",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(p)}),j=await r.json();
+      if(r.ok)S.done.id=j.profile.id;else S.done.err=j.error||"Couldn't save."}catch(e){S.done.err="Couldn't reach Pop 3D."}}
+    try{sessionStorage.removeItem("pop3d.calib")}catch(e){}
+    goto("done")}});
+
+function shareBox(p,code){const link=location.origin+location.pathname+"#profile="+code;
+  return `<label class="f">Glasses code<textarea id="code" readonly>${esc(code)}</textarea></label>
+  <nav><button id="copyc">Copy code</button><button id="copyl">Copy link</button><span class="ok" id="copied"></span></nav>
+  <p style="font-size:.85rem">The code holds the whole profile and nothing else: no account, nothing stored online. Paste it into Pop 3D ("Calibrate new glasses", then "I have a glasses code"), or give it to someone with the same glasses and a similar screen.</p>
+  <input type="hidden" id="link" value="${esc(link)}">`}
+function wireShare(){const say=t=>{$("#copied").textContent=t;setTimeout(()=>{const e=$("#copied");if(e)e.textContent=""},2500)};
+  const copy=async v=>{try{await navigator.clipboard.writeText(v);say("Copied")}catch(e){const t=$("#code"),old=t.value;t.value=v;t.select();const ok=document.execCommand&&document.execCommand("copy");t.value=old;say(ok?"Copied":"Select the text and copy it")}};
+  $("#copyc").onclick=()=>copy($("#code").value);$("#copyl").onclick=()=>copy($("#link").value)}
+const backHref=id=>"/"+(id&&S.file?"#glasses="+encodeURIComponent(id)+"&file="+encodeURIComponent(S.file):"");
+step("done",6,"Name and save",m=>{const d=S.done;if(!d)return goto("where");
+  m.innerHTML=`<h1>${d.id?"Saved: "+esc(d.p.name):S.app?"Not saved":"Your glasses code"}</h1>
+  ${d.id?`<p>These glasses are now in the "Watch it with" list on every video${S.file?", and chosen for the video you came from":""}. Render a short preview and judge it on the real screen: the numbers here are only a starting point for your eyes.</p>`
+    :S.app?`<p class="err">${esc(d.err)}</p><p>The code below still holds your calibration.</p>`
+    :`<p>This page isn't connected to Pop 3D, so copy the code and paste it into Pop 3D on the computer that makes your videos.</p>`}
+  ${shareBox(d.p,d.code)}
+  <nav>${S.app?`<a class="btn go" href="${esc(backHref(d.id))}">Back to Pop 3D</a>`:""}<button id="again">Calibrate another pair</button></nav>`;
+  wireShare();$("#again").onclick=()=>location.assign(location.pathname+location.search)});
+
+step("import",0,"Glasses code",m=>{
+  const p=S.imp;
+  m.innerHTML=`<h1>Use a glasses code</h1><p>Paste a code or link from this page, from yourself on another device or from someone with the same glasses.</p>
+  <label class="f">Code<textarea id="icode" placeholder="Paste here">${p?esc(P3G.encode(p)):""}</textarea></label>
+  <p class="err" id="ierr">${esc(S.msg)}</p>
+  ${p?`<div class="card"><b>${esc(p.name)}</b><p>${esc(p.lens.L)} lens left, ${esc(p.lens.R)} lens right${p.screen?" · "+esc(p.screen):""} · made ${esc(p.created)}</p>
+    ${S.app?"":`<p>This page isn't connected to Pop 3D. Open Pop 3D on the computer that makes your videos, choose "Calibrate new glasses", then "I have a glasses code", and paste the code there.</p>`}</div>`:""}
+  <nav><button id="icheck" class="${p?"":"go"}">Check the code</button>${p&&S.app?`<button class="go" id="isave">Save in Pop 3D</button>`:""}<span class="sp"></span><button id="iback">Back</button></nav>`;
+  S.msg="";
+  $("#icheck").onclick=()=>{try{S.imp=P3G.decode($("#icode").value)}catch(e){S.imp=null;S.msg=e.message}render()};
+  $("#iback").onclick=()=>{S.imp=null;history.replaceState(null,"",location.pathname+location.search);goto("where")};
+  if($("#isave"))$("#isave").onclick=async()=>{try{const r=await fetch("/api/profiles",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(p)}),j=await r.json();
+    if(!r.ok)throw new Error(j.error||"Couldn't save.");S.done={p:j.profile,code:j.profile.code,id:j.profile.id,err:""};S.imp=null;history.replaceState(null,"",location.pathname+location.search);goto("done")}
+    catch(e){S.msg=e.message||"Couldn't reach Pop 3D.";render()}}});
+
+/* ---------- saved glasses (only when Pop 3D is serving this page) ---------- */
+function drawSaved(){const el=$("#savedbox");if(!el)return;const mine=S.saved.filter(p=>!p.builtin);
+  if(!S.app||!mine.length){el.innerHTML="";return}
+  el.innerHTML=`<div class="card"><p style="margin-bottom:.5rem"><b>Your saved glasses</b></p><div class="rows">${mine.map(p=>`<div class="rowi"><span class="dots"><i style="background:${LENS_CSS[p.lens.L]}"></i><i style="background:${LENS_CSS[p.lens.R]}"></i></span>
+    <span class="n">${esc(p.name)}<small>${esc(p.screen||"")}${p.screen?" · ":""}${esc(p.created||"")}</small></span>
+    <button class="small" data-code="${esc(p.code)}">Copy code</button><button class="small" data-del="${esc(p.id)}">Delete</button></div>`).join("")}</div></div>`;
+  el.querySelectorAll("[data-code]").forEach(b=>b.onclick=async()=>{try{await navigator.clipboard.writeText(b.dataset.code);b.textContent="Copied"}catch(e){S.imp=P3G.decode(b.dataset.code);goto("import")}});
+  el.querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{if(!b.dataset.sure){b.dataset.sure=1;b.textContent="Really delete?";return}
+    await fetch("/api/profiles/"+encodeURIComponent(b.dataset.del)+"/delete",{method:"POST"}).catch(()=>{});await loadSaved();drawSaved()})}
+async function loadSaved(){try{const r=await fetch("/api/profiles"),j=await r.json();if(!r.ok||!Array.isArray(j.profiles))throw 0;S.app=true;S.saved=j.profiles}catch(e){S.app=false;S.saved=[]}}
+
+/* ---------- moving between screens ---------- */
+const at=id=>STEPS.findIndex(s=>s.id==id), LAST=at("save");
+function goto(id){S.i=at(id);render()}
+function go(d){S.i=Math.max(0,Math.min(LAST,S.i+d));render()}
+function render(){
+  const s=STEPS[S.i],m=$("#main"),flow=S.i<=LAST&&S.i>0;
+  $("#where").textContent=s.n?`Step ${s.n} of 6 · ${s.title}`:s.title;
+  $("#prog i").style.width=(s.id=="done"?100:flow?100*S.i/(LAST+1):0)+"%";
+  $("#close").hidden=!S.app;
+  s.draw(m);
+  if(flow){ // Back under every step of the flow; Next where the step doesn't move on by itself
+    const taps=s.id.startsWith("lens")||s.id.startsWith("m"), own=s.id=="measure"||s.id=="save";
+    const nav=document.createElement("nav");
+    nav.innerHTML=`<button id="back">Back</button><span class="sp"></span>`+(own?"":taps?(s.ok()?`<button id="next">Next</button>`:""):`<button class="go" id="next">Next</button>`);
+    m.append(nav);
+    $("#back").onclick=()=>{if(s.id=="ghostL"&&S.skip)return goto("measure");go(-1)};
+    if($("#next"))$("#next").onclick=()=>go(1);
+  }
+  m.scrollTop=0;
+}
+/* full screen, with a way out that is always on screen */
+const canFull=()=>!!document.documentElement.requestFullscreen;
+function toggleFull(){document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen().catch(()=>{})}
+function showFull(){const on=!!document.fullscreenElement;$("#full").textContent=on?"Exit full screen":"Full screen";$("#full").hidden=!canFull();const b=$("#full2");if(b){b.textContent=on?"Exit full screen":"Full screen"}}
+$("#full").onclick=toggleFull;document.addEventListener("fullscreenchange",showFull);showFull();
+
+(async()=>{
+  await loadSaved();
+  const h=location.hash.match(/^#profile=(.+)$/);
+  if(h){try{S.imp=P3G.decode(h[1])}catch(e){S.msg=e.message}S.i=at("import")}
+  render();
+})();
+</script></body></html>
