@@ -15,7 +15,7 @@ Sizes are rough: **S** is a day or less, **M** a few days, **L** a week or more.
 | Green-magenta calibration | S | Ghost-cancel slider and a test pattern in the tuner, saved per glasses type. Needs real glasses to set the default. |
 | Clean-machine test on Windows | S | No Python, no ffmpeg, no GPU: every failure should say what to install. |
 | E-AC3 preview offset | S | Previews into MP4 start their audio about 20 ms early. Find the cause or document it. |
-| Mac run-through | S | The launcher and the whole flow on Apple Silicon. |
+| Mac | S | Not offered yet. Early trial runs on Apple Silicon worked; it needs hands-on testing before the README can offer it. |
 
 ## 1. Install in one double-click
 

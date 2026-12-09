@@ -12,8 +12,8 @@ You need: Python 3.9+ and ffmpeg (Windows: winget install Gyan.FFmpeg).
 Windows: double-click "Pop 3D.bat". Pop 3D opens in its own window. Drop a video on it.
          The first start takes about a minute to set the window up.
          You can also drag video files straight onto the .bat icon.
-Mac:     double-click "Pop 3D.command" (right-click > Open the first time).
-Other:   python3 pop3d_app.py   (or python3 pop3d.py for a browser tab)
+Linux:   python3 pop3d_app.py   (or python3 pop3d.py for a browser tab)
+Mac:     not ready yet. It will follow as time permits, with no date.
 
 Each video gets three steps:
   1 TUNE THE 3D   Starts preparing 8 frames from across the video as soon as you drop it.

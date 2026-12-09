@@ -26,8 +26,10 @@ green-magenta glasses, original-audio and subtitle handling, a queue, and a sign
 
 ## Install
 
-You need about **3 GB of free disk** for the one-time setup, and ideally an NVIDIA GPU (Windows, Linux) or
-Apple Silicon (Mac). It works on a plain CPU, but slowly.
+Pop 3D is for **Windows** today. **Mac: not ready yet**, see below.
+
+You need about **3 GB of free disk** for the one-time setup, and ideally an NVIDIA GPU. It works on a plain
+CPU, but slowly.
 
 ### Windows: the installer
 
@@ -41,25 +43,30 @@ Download **`Pop-3D-Setup-<version>.exe`** from the [latest release](../../releas
   Windows SmartScreen may still show a blue "Windows protected your PC" page until enough people have
   downloaded it; choose **More info**, check the publisher, then **Run anyway**.
 
-### Mac, Linux, or Windows from the source
+### Windows or Linux from the source
 
 You need:
 
 - **Python 3.9 or newer.** Windows: `winget install Python.Python.3.12`
-- **ffmpeg.** Windows: `winget install Gyan.FFmpeg` · Mac: `brew install ffmpeg` · Linux: `sudo apt install ffmpeg`
+- **ffmpeg.** Windows: `winget install Gyan.FFmpeg` · Linux: `sudo apt install ffmpeg`
 
 Then [download this repository](../../archive/refs/heads/main.zip), unzip it anywhere, and:
 
 | | |
 |---|---|
 | **Windows** | Double-click **`Pop 3D.bat`** |
-| **Mac** | Double-click **`Pop 3D.command`** (right-click > Open the first time) |
 | **Linux** | `python3 pop3d.py` |
 
 Pop 3D opens in its own window. From the source, the very first start takes about a minute while it sets
 that window up; a small terminal shows the progress. On Windows it then closes by itself, and the installed
-Windows app skips this step. On a Mac the Terminal window stays open while Pop 3D runs; close it after you
-close Pop 3D.
+Windows app skips this step.
+
+### Mac: not ready yet
+
+The Mac version isn't offered yet. The code and a launcher are in this repository and early trial runs on
+Apple Silicon worked, but it hasn't had the hands-on testing the Windows version has, and there is no Mac
+installer. It will follow as time permits, with no date. If you try it from the source anyway, you are on
+your own.
 
 ![The Pop 3D start screen: a large drop area with 3D glasses, and the three steps Tune, Preview, Convert](docs/screenshots/start.png)
 
@@ -156,11 +163,8 @@ python pop3d.py     [videos ...] [--port 8765] [--out FOLDER] [--no-browser]    
 - **Variable frame rate** footage (some phones) is converted at a constant rate, so sound may drift on long
   clips. The card warns you.
 - A full film is a long render: expect hours, depending on your GPU.
-- Windows is the most tested platform. The Mac version has been run end to end on Apple Silicon. Linux runs
-  the same code but has had the least use.
-- **On a Mac, MKV results need a player.** macOS has no built-in player for .mkv, so **Play** shows the file
-  in Finder instead and says so. A free player such as IINA or VLC plays them.
-- On a Mac, Pop 3D appears in the Dock as "Python". That is expected when running from the source.
+- Windows is the tested platform. Linux runs the same code but has had little use. The Mac version is not
+  ready yet (see [Install](#install)).
 - Only convert videos you have the right to use.
 
 **If something goes wrong**
