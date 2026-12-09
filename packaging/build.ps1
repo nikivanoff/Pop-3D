@@ -47,8 +47,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 New-Item -ItemType Directory -Force $stage | Out-Null
 Move-Item "$unpack\tools" "$stage\python"
 Remove-Item $unpack -Recurse -Force
-# Scripts\ holds pip's command stubs, which have this PC's build path written into them; nothing uses them
-foreach ($extra in "Scripts", "include", "libs", "Lib\idlelib", "Lib\tkinter", "Lib\turtledemo", "Lib\test") {
+foreach ($extra in "include", "libs", "Lib\idlelib", "Lib\tkinter", "Lib\turtledemo", "Lib\test") {
   if (Test-Path "$stage\python\$extra") { Remove-Item "$stage\python\$extra" -Recurse -Force }
 }
 $sig = Get-AuthenticodeSignature $py
@@ -62,6 +61,10 @@ if ($LASTEXITCODE -ne 0) { throw "pip install failed" }
 & $py -c "import webview, clr_loader; print('window libraries ok: pywebview', webview.__version__ if hasattr(webview, '__version__') else '')"
 if ($LASTEXITCODE -ne 0) { throw "the app window's libraries don't import" }
 Get-ChildItem "$stage\python" -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
+# pip writes command stubs into Scripts\ with this PC's build path inside them; nothing uses them
+if (Test-Path "$stage\python\Scripts") { Remove-Item "$stage\python\Scripts" -Recurse -Force }
+$leak = Get-ChildItem $stage -Recurse -File | Select-String -SimpleMatch -List $root | Select-Object -First 3
+if ($leak) { throw "the build folder's path is written inside: $($leak.Path -join ', ')" }
 
 # ---- the app
 New-Item -ItemType Directory -Force "$stage\app\assets" | Out-Null
