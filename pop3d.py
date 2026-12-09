@@ -21,7 +21,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 RELEASE = "1.0.0"  # the version people see (installer, page footer)
-VERSION = "9"  # bump when the page or API changes, so a stale running copy gets replaced
+VERSION = "10"  # bump when the page or API changes, so a stale running copy gets replaced
 REPO_COMMIT = "7dccb3a2ee97d7baf5315ead4e16da04306d0736"  # make-it-3d v0.3.0
 REPO_ZIP = f"https://github.com/thesarthakkumar/make-it-3d/archive/{REPO_COMMIT}.zip"
 VIDEO_EXT = {".mp4", ".mkv", ".mov", ".avi", ".m4v", ".webm", ".wmv", ".mpg", ".mpeg", ".ts", ".m2ts", ".flv"}
@@ -996,6 +996,10 @@ body.boot main{visibility:hidden}#setup.error .bar{display:none}
 #stage{position:relative;background:#000;border-radius:10px;display:flex;align-items:center;justify-content:center;min-height:300px}
 #view{max-width:100%;max-height:72vh;display:block}
 #stage .msg{position:absolute;color:#a99f8c;text-align:center;padding:20px}
+#stage #tfx{display:none;position:absolute;top:18px;right:18px;z-index:2;background:rgba(15,14,12,.82);color:#f3ecdc;border:1px solid rgba(243,236,220,.35);border-radius:999px;padding:9px 16px;font-size:14px;cursor:pointer}
+#stage:fullscreen #tfx{display:block;animation:tfxfade .8s 4s forwards}
+#stage:fullscreen #tfx:hover,#stage:fullscreen #tfx:focus-visible{animation:none;opacity:1}
+@keyframes tfxfade{to{opacity:.3}}
 .panel{background:#171512;border:1px solid #2b2722;border-radius:12px;padding:14px}
 .panel h3{margin:0 0 8px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#a99f8c}
 .slider{margin:12px 0}.slider label{display:flex;justify-content:space-between;font-size:14px}
@@ -1049,7 +1053,7 @@ body.boot main{visibility:hidden}#setup.error .bar{display:none}
     <button id="tfull">Full screen</button><button class="go" id="tuse">Done</button></div>
   <div class="body">
     <div>
-      <div id="stage"><canvas id="view"></canvas><div class="msg" id="tmsg"></div></div>
+      <div id="stage"><canvas id="view"></canvas><div class="msg" id="tmsg"></div><button id="tfx" title="Leave full screen">Exit full screen &middot; Esc</button></div>
       <div class="hint" id="thint"></div>
     </div>
     <div class="panel">
@@ -1393,6 +1397,7 @@ $("#scope").onclick=e=>{const b=e.target.closest("button");if(!b||T.cur==null)re
 $("#tuse").onclick=closeTuner;
 $("#gsel").onclick=e=>{const b=e.target.closest("button");if(!b)return;const c=document.getElementById("f-"+T.file);
   const r=c&&c.querySelector(`input[name="p-${T.file}"][value="${b.dataset.p}"]`);if(r)r.checked=true;showGlasses();draw();saveTune(T.file)};
+$("#tfx").onclick=()=>{if(document.fullscreenElement)document.exitFullscreen()};
 $("#tfull").onclick=()=>{const s=$("#stage");document.fullscreenElement?document.exitFullscreen():s.requestFullscreen&&s.requestFullscreen()};
 $("#treset").onclick=()=>{if(T.cur==null)return;const pv=PRESET_VALS[(readForm(T.file)||{}).preset||"glasses"];const o=owner(T.cur);
   const tgt=o!=null?tune().scenes[o]:tune().base;tgt.strength=pv.strength;tgt.pop=pv.pop;tgt.edge=2;loadSliders();draw();syncCard()};

@@ -123,7 +123,7 @@ and is saved to the server 400 ms after each change (`saveTune`), restored by `r
 path is random). It keys both `tuning.json` and the samples folder, so tuning and sample frames survive a
 reload, a restart and re-adding the same video. A file with saved frames is not re-sampled on add.
 
-**Version handoff:** `VERSION` (currently "9") is served at `/api/version`. On start, if the port is busy:
+**Version handoff:** `VERSION` (currently "10") is served at `/api/version`. On start, if the port is busy:
 same version → hand files over and open the page; older → `POST /api/shutdown`; if that's unsupported
 (v1) → stop old processes (PowerShell `Get-CimInstance Win32_Process` match on `make3d_drop`, `pop3d.py` or `pop3d_app`,
 sparing own pid and parent py.exe), asking first if it's rendering. **Bump VERSION whenever the page/API changes.**
