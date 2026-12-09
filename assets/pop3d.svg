@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <rect width="256" height="256" rx="56" fill="#16130f"/>
+  <g transform="translate(24 78) scale(1.576)">
+    <path d="M4 12h124v6l-6 2v18a10 10 0 0 1-10 10H82a12 12 0 0 1-11-8l-3-9h-4l-3 9a12 12 0 0 1-11 8H20a10 10 0 0 1-10-10V20l-6-2z" fill="#f3ecdc"/>
+    <rect x="17" y="18" width="38" height="24" rx="6" fill="#ff4d3d"/>
+    <rect x="77" y="18" width="38" height="24" rx="6" fill="#19d3ff"/>
+  </g>
+  <text x="128" y="212" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-weight="900" font-size="46" letter-spacing="4" fill="#f5c518">3D</text>
+</svg>

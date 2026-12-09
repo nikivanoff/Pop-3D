@@ -1,0 +1,18 @@
+__pycache__/
+*.pyc
+dev/testvids/
+.*.video.mp4
+.*.part*.mp4
+.*.audio.mkv
+
+# local archives and older copies
+Old/
+make3d-drop/
+*.zip
+
+# test outputs
+testvids/
+
+# build output
+build/
+dist/
