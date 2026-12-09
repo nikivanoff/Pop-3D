@@ -94,7 +94,7 @@ removes the real install's right-click entry and its *Installed apps* record. Th
 Each file in `/api/state` carries `info` from one ffprobe call (`media_info`): duration, bit rate, container,
 video codec / size / fps / HDR / VFR flags, audio tracks (codec, profile, channels, language), subtitle count.
 
-**Worker:** one job at a time (GPU). Sample jobs jump the queue. First job runs make-it-3d `setup.py`
+**Worker:** once the depth model is in the Hugging Face cache (`model_on_disk`), converter and sampler processes run with `HF_HUB_OFFLINE=1`, so a conversion makes no network request; `run_step` also drops a few harmless library lines (`NOISE`) from the job log. One job at a time (GPU). Sample jobs jump the queue. First job runs make-it-3d `setup.py`
 (installs PyTorch + VDA; prints the venv python path).
 
 **Render job plan** (`build_job` → `plan_sections`):

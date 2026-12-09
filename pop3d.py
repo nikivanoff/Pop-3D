@@ -576,19 +576,38 @@ def run_setup(st):
         return False
 
 
+# Lines the converter's libraries print that look like problems and aren't.
+NOISE = re.compile(r"unauthenticated requests to the HF Hub|xFormers not available|^\s*warnings\.warn\(|NotOpenSSLWarning")
+
+
+def model_on_disk(model):
+    """True when the depth model's file is already in the Hugging Face cache, so no download is needed."""
+    if model != "vda":
+        return False
+    hub = os.environ.get("HF_HUB_CACHE") or os.path.join(
+        os.environ.get("HF_HOME") or os.path.join(str(Path.home()), ".cache", "huggingface"), "hub")
+    snaps = Path(hub) / "models--depth-anything--Video-Depth-Anything-Small" / "snapshots"
+    try:
+        return any(snaps.glob("*/video_depth_anything_vits.pth"))
+    except OSError:
+        return False
+
+
 def run_step(st, job, cmd, base, weight):
     """Run one converter/sampler process, streaming its log into the job. Returns True on success."""
     flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
+    env = dict(os.environ, PYTHONUNBUFFERED="1")
+    if model_on_disk(job.get("model", "vda")):
+        env["HF_HUB_OFFLINE"] = "1"  # the model is here already: don't contact Hugging Face at all
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                            encoding="utf-8", errors="replace", bufsize=1, creationflags=flags,
-                            env=dict(os.environ, PYTHONUNBUFFERED="1"))
+                            encoding="utf-8", errors="replace", bufsize=1, creationflags=flags, env=env)
     with st.lock:
         if job["status"] == "cancelled":
             proc.kill()
         job["proc"] = proc
     for line in proc.stdout:
         line = line.rstrip()
-        if not line or "%|" in line:  # skip tqdm download bars
+        if not line or "%|" in line or NOISE.search(line):  # skip tqdm download bars and harmless library notes
             continue
         with st.lock:
             job["log"] = (job["log"] + [line])[-60:]

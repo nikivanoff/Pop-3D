@@ -149,7 +149,8 @@ python pop3d.py     [videos ...] [--port 8765] [--out FOLDER] [--no-browser]    
 ## Privacy and what's stored
 
 - The page only listens on `127.0.0.1` and refuses requests from other sites. Your videos never leave the computer.
-- The only downloads are the one-time setup: the converter from GitHub, PyTorch, and the depth model.
+- The only downloads are the one-time setup: the converter from GitHub, PyTorch, and the depth model. Once the depth model is on
+  your disk, conversions run without contacting the internet at all.
 - The data folder holds sample frames (`samples`), saved tuning (`tuning.json`), the app window's own small
   Python environment (`app-env`), a log (`pop3d.log`) and, in browser-tab mode only, copies of dropped files
   (`uploads`). The ✕ on a card removes the video from the list and deletes its copy if there is one.
